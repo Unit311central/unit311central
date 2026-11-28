@@ -10,21 +10,32 @@ import {
   InformationRepositoryWorkspaceConfigProvider,
   INTERFACE_WORX_INFORMATION_REPOSITORY_WORKSPACE_CONFIG,
   GREENDESERT_INFORMATION_REPOSITORY_WORKSPACE_CONFIG,
+  UNIT311_DETAILS_WORKSPACE_CONFIG,
   WOLF_INFORMATION_REPOSITORY_WORKSPACE_CONFIG,
   type InformationRepositoryWorkspaceConfig,
 } from "./information-repository-workspace-config";
+import { isDemoDomainHost, isInternalDomainHost } from "@/lib/app-domains";
 import { isBrowserGreenDesertSurface } from "@/lib/greendesert-surface";
 import { isBrowserWolfCentralSurface } from "@/lib/wolf/wolf-surface";
 import { cn } from "@/lib/utils";
 
 type WolfRepositoryView = "sections" | "architecture";
 
+function isInternalOperationsInformationRepositoryHost(): boolean {
+  if (typeof window === "undefined") return false;
+  const host = window.location.hostname;
+  return isInternalDomainHost(host) || isDemoDomainHost(host);
+}
+
 function resolveInformationRepositoryConfig(): InformationRepositoryWorkspaceConfig {
   if (typeof window === "undefined") {
-    return INTERFACE_WORX_INFORMATION_REPOSITORY_WORKSPACE_CONFIG;
+    return UNIT311_DETAILS_WORKSPACE_CONFIG;
   }
   if (isBrowserWolfCentralSurface()) return WOLF_INFORMATION_REPOSITORY_WORKSPACE_CONFIG;
   if (isBrowserGreenDesertSurface()) return GREENDESERT_INFORMATION_REPOSITORY_WORKSPACE_CONFIG;
+  if (isInternalOperationsInformationRepositoryHost()) {
+    return UNIT311_DETAILS_WORKSPACE_CONFIG;
+  }
   return INTERFACE_WORX_INFORMATION_REPOSITORY_WORKSPACE_CONFIG;
 }
 
@@ -45,6 +56,7 @@ export default function InterfaceWorxInformationRepositoryWorkspace() {
   useEffect(() => {
     const wolf = isBrowserWolfCentralSurface();
     const greenDesert = isBrowserGreenDesertSurface();
+    const internalOps = isInternalOperationsInformationRepositoryHost();
     setIsWolfSurface(wolf);
     setIsGreenDesertSurface(greenDesert);
     if (wolf) {
@@ -52,6 +64,8 @@ export default function InterfaceWorxInformationRepositoryWorkspace() {
     } else if (greenDesert) {
       setConfig(GREENDESERT_INFORMATION_REPOSITORY_WORKSPACE_CONFIG);
       setWolfView("architecture");
+    } else if (internalOps) {
+      setConfig(UNIT311_DETAILS_WORKSPACE_CONFIG);
     }
   }, []);
 

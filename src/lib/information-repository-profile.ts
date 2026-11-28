@@ -42,6 +42,9 @@ export function resolveInformationRepositoryProfile(
   if (normalized === "wolf-central" || normalized === "wolf") {
     return WOLF_INFORMATION_REPOSITORY_PROFILE;
   }
+  if (normalized === "unit311" || normalized === "demo") {
+    return UNIT311_DETAILS_REPOSITORY_PROFILE;
+  }
   return INTERFACE_WORX_INFORMATION_REPOSITORY_PROFILE;
 }
 
