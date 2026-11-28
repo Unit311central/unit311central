@@ -13,6 +13,8 @@ import { WOLF_COURSE_RESPONSE_VIEWS } from "@/lib/wolf/course-response-views";
 import { WOLF_PLANTATION_CHALLENGE_VIEWS } from "@/lib/wolf/plantation-challenge-views";
 import { WOLF_STABLE_VIEWS } from "@/lib/wolf/stable/views";
 import { isWolfCentralSlug } from "@/lib/wolf/wolf-surface";
+import { isWolfSentinelSlug } from "@/lib/wolf/wolf-sentinel";
+import { isWolfSentinelView } from "@/lib/wolf/wolf-sentinel-nav";
 import {
   getWorkspaceModuleEntry,
   type WorkspaceModuleCatalogueEntry,
@@ -105,6 +107,10 @@ export function isViewAllowedForWorkspaceGrants(
   }
 
   if (isPailexSlug(slug) && isPailexWorkspaceView(view)) return true;
+
+  if (isWolfSentinelSlug(slug) && isWolfSentinelView(view)) {
+    return true;
+  }
 
   if (isWolfCentralSlug(slug)) {
     if ((WOLF_CENTRAL_ANALYTICS_VIEWS as readonly string[]).includes(view)) return true;

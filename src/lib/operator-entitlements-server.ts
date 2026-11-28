@@ -14,6 +14,7 @@ import {
   WOLF_SENTINEL_DISPLAY_NAME,
   WOLF_SENTINEL_MODULE_IDS,
   WOLF_SENTINEL_SLUG,
+  isWolfSentinelHost,
   isWolfSentinelSlug,
 } from "@/lib/wolf/wolf-sentinel";
 import { resolveWorkspaceTenantEntitlements } from "@/lib/workspace-tenant-entitlements";
@@ -48,6 +49,7 @@ export async function loadOperatorEntitlementsSnapshot(
     getRequestHost({ headers: await headers() }) ||
     null;
   const hostSlug = host ? parseClientPlatformSubdomainSafe(host) : null;
+  const wolfSentinelSurface = Boolean(host && isWolfSentinelHost(host)) || isWolfSentinelSlug(hostSlug);
 
   const session = await getPlatformSession();
   if (!session) {
@@ -120,7 +122,7 @@ export async function loadOperatorEntitlementsSnapshot(
     }
   }
 
-  if (workspace?.id && isSupabaseConfigured()) {
+  if (workspace?.id && isSupabaseConfigured() && !wolfSentinelSurface) {
     try {
       const { loadWorkspaceSidebarConfig } =
         await import("@/lib/platform-workspaces/workspace-sidebar-config-service");
@@ -153,7 +155,7 @@ export async function loadOperatorEntitlementsSnapshot(
     }
   }
 
-  if (isWolfSentinelSlug(hostSlug)) {
+  if (wolfSentinelSurface) {
     snapshot.workspaceSlug = WOLF_SENTINEL_SLUG;
     snapshot.workspaceName = WOLF_SENTINEL_DISPLAY_NAME;
     snapshot.workspaceType = "Customer";

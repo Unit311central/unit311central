@@ -17,6 +17,12 @@ import { isViewAllowedForGrants } from "@/lib/internal-role-views";
 import { isViewAllowedForWorkspaceGrants } from "@/lib/workspace-enabled-views";
 import { isPailexSlug } from "@/lib/pailex/pailex-surface";
 import { usesInternalPlatformNav } from "@/lib/platform-workspaces/workspace-nav-resolver";
+import {
+  WOLF_SENTINEL_DISPLAY_NAME,
+  WOLF_SENTINEL_MODULE_IDS,
+  WOLF_SENTINEL_SLUG,
+  isBrowserWolfSentinelSurface,
+} from "@/lib/wolf/wolf-sentinel";
 import { isSpecialistWorkspaceSlug } from "@/lib/platform-workspaces/workspace-product-nav";
 import type { OperatorEntitlementsSnapshot } from "@/lib/operator-entitlements-server";
 import {
@@ -106,6 +112,19 @@ function navCanRenderWithoutWhoami(snapshot: {
   return false;
 }
 
+function applyWolfSentinelClientEntitlements(entitlements: OperatorEntitlements): OperatorEntitlements {
+  if (!isBrowserWolfSentinelSurface()) return entitlements;
+  return {
+    ...entitlements,
+    workspaceSlug: WOLF_SENTINEL_SLUG,
+    workspaceName: WOLF_SENTINEL_DISPLAY_NAME,
+    workspaceType: "Customer",
+    enabledModules: [...WOLF_SENTINEL_MODULE_IDS],
+    enabledSubModules: null,
+    allowedViews: null,
+  };
+}
+
 function buildEntitlementsFromPayload(
   payload: WhoamiPayload,
   hostSlug: string | null,
@@ -126,7 +145,7 @@ function buildEntitlementsFromPayload(
   const enabledModules = payload.enabledModules ?? null;
   const enabledSubModules = payload.enabledSubModules ?? null;
 
-  return {
+  return applyWolfSentinelClientEntitlements({
     role: payload.role ?? null,
     roles,
     department: payload.department ?? null,
@@ -140,7 +159,7 @@ function buildEntitlementsFromPayload(
     enabledModules,
     enabledSubModules,
     ready,
-  };
+  });
 }
 
 function serverSnapshotHydratesPermissions(

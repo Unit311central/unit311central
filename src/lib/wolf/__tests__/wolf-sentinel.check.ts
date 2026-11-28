@@ -62,6 +62,7 @@ assert.deepEqual(
   ["Profile"],
 );
 assert.equal(isWolfSentinelView("clients"), true);
+assert.equal(isWolfSentinelView("clients-dashboard"), true);
 assert.equal(isWolfSentinelView("sales-management"), true);
 assert.equal(isWolfSentinelView("profile"), true);
 assert.equal(isWolfSentinelView("human-resources"), false);

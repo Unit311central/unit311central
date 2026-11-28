@@ -1891,6 +1891,13 @@ function AccessViewGuard({
   useEffect(() => {
     if (!ready) return;
     if (
+      typeof window !== "undefined" &&
+      isBrowserWolfSentinelSurface() &&
+      isWolfSentinelView(activeView)
+    ) {
+      return;
+    }
+    if (
       (activeView === "website-analytics" ||
         activeView === "saec-feedback" ||
         activeView === "workspaces-overview" ||

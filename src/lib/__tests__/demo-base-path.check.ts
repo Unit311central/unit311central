@@ -27,4 +27,23 @@ assert.equal(
   "Demo nav links must not target /?view= (session-clearing apex)",
 );
 
+assert.equal(
+  resolveInternalOperationsBasePath("wolfsentinel.unit311central.com"),
+  "/dashboard",
+  "WOLF Sentinel must use /dashboard base path",
+);
+
+assert.equal(
+  getInternalNavHref("clients", resolveInternalOperationsBasePath("wolfsentinel.unit311central.com")),
+  "/dashboard?view=clients",
+);
+
+assert.equal(
+  getInternalNavHref(
+    "clients-dashboard",
+    resolveInternalOperationsBasePath("wolfsentinel.unit311central.com"),
+  ),
+  "/dashboard?view=clients-dashboard",
+);
+
 console.log("ok  demo-base-path checks passed\n");

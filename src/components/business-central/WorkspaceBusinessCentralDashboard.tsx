@@ -11,6 +11,8 @@ import { isBrowserAbhiSurface } from "@/lib/abhi-surface";
 import type { OaBcDashboardSummary } from "@/lib/onwardair/business-central-data";
 import { resolveSlugReportingCurrency } from "@/lib/financial-reporting-currency";
 import { resolveBrowserWorkspaceDisplayName } from "@/lib/workspace-brand";
+import { clientsListApiPath } from "@/lib/client-directory-business-context";
+import { isBrowserWolfSentinelSurface } from "@/lib/wolf/wolf-sentinel";
 
 const EMPTY_BC_DASHBOARD_SUMMARY: OaBcDashboardSummary = {
   clientsCount: 0,
@@ -55,8 +57,11 @@ export default function WorkspaceBusinessCentralDashboard() {
     (async () => {
       setLoading(true);
       try {
+        const clientsPath = isBrowserWolfSentinelSurface()
+          ? clientsListApiPath("wolf")
+          : "/api/clients";
         const [clientsRes, leadsRes] = await Promise.all([
-          fetch("/api/clients", { cache: "no-store" }),
+          fetch(clientsPath, { cache: "no-store" }),
           fetch("/api/crm/leads", { cache: "no-store" }),
         ]);
         const clientsPayload = clientsRes.ok ? await clientsRes.json() : { clients: [] };

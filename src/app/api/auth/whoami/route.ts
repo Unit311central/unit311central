@@ -22,6 +22,7 @@ import {
   WOLF_SENTINEL_DISPLAY_NAME,
   WOLF_SENTINEL_MODULE_IDS,
   WOLF_SENTINEL_SLUG,
+  isWolfSentinelHost,
   requestTargetsWolfSentinel,
 } from "@/lib/wolf/wolf-sentinel";
 import { resolveWorkspaceTenantEntitlements } from "@/lib/workspace-tenant-entitlements";
@@ -267,7 +268,10 @@ export async function GET() {
     enabledSubModules,
   );
 
-  const sentinelHost = requestTargetsWolfSentinel(await headers());
+  const requestHeaders = await headers();
+  const requestHost = getRequestHost({ headers: requestHeaders });
+  const sentinelHost =
+    requestTargetsWolfSentinel(requestHeaders) || isWolfSentinelHost(requestHost);
   return NextResponse.json(
     {
       displayName: session.displayName,
