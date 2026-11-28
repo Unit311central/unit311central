@@ -1,5 +1,5 @@
 /**
- * Idempotent WOLF Sentinel workspace admin (admin@wolfsentinel.com).
+ * Idempotent WOLF Sentinel operator (admin@wolfsentinel.com) on Internal workspace (unit311).
  * Password: WOLF_SENTINEL_ADMIN_PLATFORM_PASSWORD env (never log).
  *
  *   WOLF_SENTINEL_ADMIN_PLATFORM_PASSWORD='...' node scripts/provision-wolfsentinel-admin-user.mjs
@@ -44,20 +44,11 @@ const SERVICE_KEY = merged.SUPABASE_SERVICE_ROLE_KEY;
 const ACCESS_TOKEN = merged.SUPABASE_ACCESS_TOKEN;
 const PROJECT_REF = merged.SUPABASE_PROJECT_REF || "kkxtvzxqmbacjatkiupq";
 
-const SENTINEL_SLUG = "wolfsentinel";
+const INTERNAL_SLUG = "unit311";
 const EMAIL = "admin@wolfsentinel.com";
 const DISPLAY_NAME = "WOLF Sentinel Administrator";
-const COMPANY = "WOLF Sentinel";
+const COMPANY = "Unit311 Central";
 const PLATFORM_PASSWORD = merged.WOLF_SENTINEL_ADMIN_PLATFORM_PASSWORD?.trim();
-const SENTINEL_MODULES = [
-  "home",
-  "business-central",
-  "sales-management",
-  "operations",
-  "business-productivity",
-  "support-desk",
-  "settings",
-];
 
 function normalizeUsername(username) {
   return username.trim().toLowerCase();
@@ -108,8 +99,8 @@ async function main() {
 
   if (!SERVICE_KEY || !SUPABASE_URL) {
     console.log("No Supabase service role — applying migration SQL via management API");
-    await mgmtQuery(fs.readFileSync(path.join(root, "supabase/migrations/228_wolfsentinel_workspace_tenancy.sql"), "utf8"));
     await mgmtQuery(fs.readFileSync(path.join(root, "supabase/migrations/229_wolfsentinel_admin_user.sql"), "utf8"));
+    await mgmtQuery(fs.readFileSync(path.join(root, "supabase/migrations/230_remove_wolfsentinel_customer_workspace.sql"), "utf8"));
     console.log(JSON.stringify({ ok: true, method: "migration-sql", email: EMAIL }, null, 2));
     return;
   }
@@ -121,21 +112,11 @@ async function main() {
   const { data: ws, error: wsErr } = await admin
     .from("workspaces")
     .select("id, slug, name")
-    .eq("slug", SENTINEL_SLUG)
+    .eq("slug", INTERNAL_SLUG)
     .maybeSingle();
   if (wsErr || !ws?.id) {
-    throw new Error(`WOLF Sentinel workspace missing: ${wsErr?.message || "not found"} — run migration 228 first`);
+    throw new Error(`Internal workspace missing: ${wsErr?.message || "not found"}`);
   }
-
-  await admin
-    .from("workspace_admin_metadata")
-    .update({
-      contact_email: EMAIL,
-      contact_name: DISPLAY_NAME,
-      enabled_modules: SENTINEL_MODULES,
-      updated_at: now,
-    })
-    .eq("workspace_id", ws.id);
 
   const { data: byEmail } = await admin
     .from("platform_users")
@@ -176,29 +157,6 @@ async function main() {
     action = "inserted";
   }
 
-  const { data: mem } = await admin
-    .from("workspace_users")
-    .select("id, role, is_owner")
-    .eq("workspace_id", ws.id)
-    .eq("user_id", userId)
-    .maybeSingle();
-
-  if (!mem) {
-    const { error } = await admin.from("workspace_users").insert({
-      workspace_id: ws.id,
-      user_id: userId,
-      role: "admin",
-      is_owner: true,
-    });
-    if (error) throw new Error(`workspace_users insert: ${error.message}`);
-  } else if (mem.role !== "admin" || !mem.is_owner) {
-    const { error } = await admin
-      .from("workspace_users")
-      .update({ role: "admin", is_owner: true, updated_at: now })
-      .eq("id", mem.id);
-    if (error) throw new Error(`workspace_users update: ${error.message}`);
-  }
-
   const operatorPatch = {
     operator_label: "WOLF Sentinel Admin",
     full_name: DISPLAY_NAME,
@@ -210,7 +168,7 @@ async function main() {
     departments: ["Board", "Exec", "Manager", "Engineering", "Sales", "Finance", "Operations", "HR", "Corporate", "Technology"],
     status: "Active",
     region: "United Kingdom",
-    notes: "WOLF Sentinel full-access administrator",
+    notes: "WOLF Sentinel full-access administrator (Internal workspace)",
     allowed_views: null,
     updated_at: now,
   };
@@ -235,7 +193,7 @@ async function main() {
 
   const { data: verifyUser } = await admin
     .from("platform_users")
-    .select("password_hash")
+    .select("password_hash, workspace_id")
     .eq("id", userId)
     .single();
 
@@ -251,9 +209,10 @@ async function main() {
         platformUserAction: action,
         userId,
         workspaceId: ws.id,
-        workspaceSlug: SENTINEL_SLUG,
+        workspaceSlug: INTERNAL_SLUG,
         passwordVerified: passwordOk,
         loginUrl: "https://wolfsentinel.unit311central.com/login",
+        internalLoginUrl: "https://internal.unit311central.com/login",
       },
       null,
       2,

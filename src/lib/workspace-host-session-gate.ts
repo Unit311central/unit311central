@@ -15,7 +15,8 @@ import {
   type PlatformSession,
 } from "@/lib/platform-session-token";
 import { authorizeUserForWorkspace } from "@/lib/workspace-authorization";
-import { findWorkspaceBySlug } from "@/lib/workspace-host";
+import { INTERNAL_WORKSPACE_SLUG, findWorkspaceBySlug } from "@/lib/workspace-host";
+import { isWolfSentinelSlug } from "@/lib/wolf/wolf-sentinel";
 import {
   rebindSessionToWorkspace,
   sessionNeedsWorkspaceRebind,
@@ -51,7 +52,11 @@ export async function evaluateCustomerHostSessionGate(
     return { status: "invalid" };
   }
 
-  const record = await findWorkspaceBySlug(workspaceSlug);
+  const hostSlug = workspaceSlug.trim().toLowerCase();
+  let record = await findWorkspaceBySlug(workspaceSlug);
+  if (!record && isWolfSentinelSlug(hostSlug)) {
+    record = await findWorkspaceBySlug(INTERNAL_WORKSPACE_SLUG);
+  }
   if (!record) {
     return { status: "workspace_missing" };
   }
@@ -63,7 +68,6 @@ export async function evaluateCustomerHostSessionGate(
   };
 
   const demoSlug = (demoWorkspaceSlug() || DEMO_WORKSPACE_SLUG).trim().toLowerCase();
-  const hostSlug = workspaceSlug.trim().toLowerCase();
   if (
     (hostSlug === demoSlug || hostSlug === DEMO_WORKSPACE_SLUG) &&
     resolveDemoRole(session.username)

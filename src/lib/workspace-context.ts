@@ -272,10 +272,8 @@ export const getWorkspaceContextDiagnostics = cache(
 
     const customerSlug = resolveCustomerHostSlug(requestHeaders, host);
     if (customerSlug && (isWolfSentinelSlug(customerSlug) || requestTargetsWolfSentinel(requestHeaders))) {
-      const sentinelRecord = await findWorkspaceBySlug(
-        isWolfSentinelSlug(customerSlug) ? customerSlug : WOLF_SENTINEL_SLUG,
-      );
-      if (!sentinelRecord) {
+      const unit311Record = await findWorkspaceBySlug(INTERNAL_WORKSPACE_SLUG);
+      if (!unit311Record) {
         return {
           host,
           sessionUser,
@@ -288,17 +286,16 @@ export const getWorkspaceContextDiagnostics = cache(
       }
       const sentinelAllowed = await authorizeActiveWorkspace(
         session,
-        toCurrentWorkspace(sentinelRecord),
+        toCurrentWorkspace(unit311Record),
       );
-      const unit311 = sentinelAllowed ? await findWorkspaceBySlug(INTERNAL_WORKSPACE_SLUG) : null;
       return {
         host,
         sessionUser,
         sessionWorkspace: fromSession,
-        resolvedWorkspace: unit311 ? toCurrentWorkspace(unit311) : null,
-        source: unit311 ? "host_slug" : "none",
+        resolvedWorkspace: sentinelAllowed ? toCurrentWorkspace(unit311Record) : null,
+        source: sentinelAllowed ? "host_slug" : "none",
         authenticated: true,
-        authorized: Boolean(unit311),
+        authorized: sentinelAllowed,
       };
     }
 
