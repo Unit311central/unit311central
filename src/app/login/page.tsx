@@ -23,6 +23,7 @@ import { loadWorkspaceLoginBrandingBySlug } from "@/lib/platform-workspaces/work
 import { findWorkspaceBySlug } from "@/lib/workspace-host";
 import { isPailexSlug, canonicalizePailexSlug } from "@/lib/pailex/pailex-surface";
 import { canonicalizeWolfCentralSlug, isWolfCentralSlug, WOLF_CENTRAL_ORIGIN, WOLF_CENTRAL_SLUG } from "@/lib/wolf/wolf-surface";
+import { isWolfSentinelSlug, WOLF_SENTINEL_DISPLAY_NAME } from "@/lib/wolf/wolf-sentinel";
 import { isInterfaceWorxSlug } from "@/lib/interface-worx-surface";
 
 function workspaceSlugFromReturnTo(returnTo: string | null | undefined): string | null {
@@ -181,8 +182,13 @@ export default async function LoginPage({ searchParams }: PageProps) {
     (isDemo ? DEMO_SITE_URL : null) ??
     (isInternal ? INTERNAL_SITE_URL : null);
   const nextPath = parseSafePostLoginNext(params.next);
-  const workspaceRecord = workspaceSlug ? await findWorkspaceBySlug(workspaceSlug) : null;
-  const customerWorkspaceName = workspaceRecord?.name?.trim() || null;
+  const workspaceRecord =
+    workspaceSlug && !isWolfSentinelSlug(workspaceSlug)
+      ? await findWorkspaceBySlug(workspaceSlug)
+      : null;
+  const customerWorkspaceName = isWolfSentinelSlug(workspaceSlug)
+    ? WOLF_SENTINEL_DISPLAY_NAME
+    : workspaceRecord?.name?.trim() || null;
   const brand = isCorpCentreSlug(workspaceSlug)
     ? "corpcentre"
     : isTalantonImpactSlug(workspaceSlug)

@@ -15,8 +15,18 @@ import {
   buildWolfSentinelNavSections,
   isWolfSentinelView,
 } from "@/lib/wolf/wolf-sentinel-nav";
+import {
+  platformLoginRequestCredentials,
+  resolvePlatformLoginApiUrl,
+} from "@/lib/platform-login-api";
 
 assert.equal(isWolfSentinelHost("wolfsentinel.unit311central.com"), true);
+assert.equal(
+  resolvePlatformLoginApiUrl("wolfsentinel.unit311central.com"),
+  "https://unit311central.com/api/auth/login",
+);
+assert.equal(platformLoginRequestCredentials("wolfsentinel.unit311central.com"), "include");
+assert.equal(resolvePlatformLoginApiUrl("internal.unit311central.com"), "/api/auth/login");
 assert.equal(isWolfSentinelHost("internal.unit311central.com"), false);
 assert.equal(isWolfSentinelHost("wolf.unit311central.com"), false);
 

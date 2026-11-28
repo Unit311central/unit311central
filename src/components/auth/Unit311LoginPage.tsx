@@ -21,7 +21,12 @@ import {
   parseSafePostLoginNext,
   workspacePostLoginUrl,
 } from "@/lib/app-domains";
+import {
+  platformLoginRequestCredentials,
+  resolvePlatformLoginApiUrl,
+} from "@/lib/platform-login-api";
 import { isWolfCentralHost } from "@/lib/wolf/wolf-surface";
+import { isWolfSentinelHost } from "@/lib/wolf/wolf-sentinel";
 import { marketingFadeIn, MARKETING_CONTENT_CLASS } from "@/lib/marketing-ui";
 import { navigateRedirectPath } from "@/lib/navigate-redirect";
 import { invalidatePlatformWhoamiCache } from "@/lib/platform-fetch-cache";
@@ -318,7 +323,7 @@ export default function Unit311LoginPage({
         effectiveReturnTo = `${window.location.protocol}//${window.location.host}`;
       } else if (host === "internal.unit311central.com" || host === "internal.localhost") {
         effectiveReturnTo = `${window.location.protocol}//${window.location.host}`;
-      } else if (isWolfCentralHost(host)) {
+      } else if (isWolfCentralHost(host) || isWolfSentinelHost(host)) {
         effectiveReturnTo = `${window.location.protocol}//${window.location.host}`;
       }
     }
@@ -326,8 +331,15 @@ export default function Unit311LoginPage({
     persistNext(deepLinkNext);
 
     try {
-      const response = await fetch("/api/auth/login", {
+      const loginApiUrl =
+        typeof window !== "undefined"
+          ? resolvePlatformLoginApiUrl(window.location.hostname)
+          : "/api/auth/login";
+      const response = await fetch(loginApiUrl, {
         method: "POST",
+        credentials: platformLoginRequestCredentials(
+          typeof window !== "undefined" ? window.location.hostname : null,
+        ),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           username,

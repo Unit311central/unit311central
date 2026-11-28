@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { applyCrossHostLoginCors } from "@/lib/platform-login-cors";
+
 import {
   PLATFORM_SESSION_MAX_AGE_SECONDS,
   createPlatformSessionToken,
@@ -952,7 +954,21 @@ async function createSaecDiscoveryLoginResponse(
   return response;
 }
 
+export async function OPTIONS(request: NextRequest) {
+  const response = new NextResponse(null, { status: 204 });
+  applyCrossHostLoginCors(request, response);
+  response.headers.set("Access-Control-Allow-Methods", "POST, OPTIONS");
+  response.headers.set("Access-Control-Allow-Headers", "Content-Type");
+  return response;
+}
+
 export async function POST(request: NextRequest) {
+  const response = await handlePlatformLoginPost(request);
+  applyCrossHostLoginCors(request, response);
+  return response;
+}
+
+async function handlePlatformLoginPost(request: NextRequest) {
   try {
     const body = (await request.json()) as {
       username?: string;
