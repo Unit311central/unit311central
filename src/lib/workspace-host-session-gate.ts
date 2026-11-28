@@ -17,6 +17,7 @@ import {
 import { authorizeUserForWorkspace } from "@/lib/workspace-authorization";
 import { INTERNAL_WORKSPACE_SLUG, findWorkspaceBySlug } from "@/lib/workspace-host";
 import { isWolfSentinelSlug } from "@/lib/wolf/wolf-sentinel";
+import { isWolfSentinelOperatorUsername } from "@/lib/wolf/wolf-sentinel-operator-access";
 import {
   rebindSessionToWorkspace,
   sessionNeedsWorkspaceRebind,
@@ -85,6 +86,20 @@ export async function evaluateCustomerHostSessionGate(
     userTypeHint: session.userType,
     sessionUsername: session.username,
   });
+
+  if (
+    !decision.allowed &&
+    isWolfSentinelSlug(hostSlug) &&
+    workspace.slug === INTERNAL_WORKSPACE_SLUG &&
+    isWolfSentinelOperatorUsername(session.username)
+  ) {
+    return {
+      status: "ok",
+      session,
+      workspace,
+      needsRebind: sessionNeedsWorkspaceRebind(session, workspace),
+    };
+  }
 
   if (!decision.allowed) {
     // Password-gated external portal logins use synthetic session IDs (no platform_users row).
