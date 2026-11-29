@@ -50,6 +50,7 @@ function rowToAsset(row: Record<string, unknown>): ManagedAsset {
     assignedClientId: payload.assignedClientId ?? null,
     assignedToUserId: payload.assignedToUserId ?? null,
     controlSource: (payload.controlSource ?? "RC") as ManagedAsset["controlSource"],
+    description: String(payload.description ?? ""),
     notes: String(payload.notes ?? ""),
     telemetryDroneId: payload.telemetryDroneId,
     business: row.business === "wolf" ? "wolf" : "unit311",

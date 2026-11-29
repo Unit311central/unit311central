@@ -7,6 +7,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import {
   applyDefaultAssetOwnership,
   createInitialAssetRegistry,
+  normalizeAssetCategoryLabel,
   type ManagedAsset,
 } from "@/lib/asset-management-data";
 import {
@@ -658,10 +659,24 @@ export default function InternalOperationsDashboard({
 
     if (needsAssets && assets.length === 0) {
       const registry = createInitialAssetRegistry();
-      const seeded = registry.assets.map((asset) => applyDefaultAssetOwnership(asset));
+      const seeded = registry.assets.map((asset) =>
+        applyDefaultAssetOwnership({
+          ...asset,
+          category: normalizeAssetCategoryLabel(asset.category),
+          description: asset.description ?? "",
+        }),
+      );
       setAssets(seeded);
-      setAssetCategories(registry.categories);
-      setAssetLocations(registry.locations);
+      setAssetCategories(
+        Array.from(
+          new Set(registry.categories.map((category) => normalizeAssetCategoryLabel(category))),
+        ),
+      );
+      setAssetLocations(
+        registry.locations.includes("Zimbabwe")
+          ? registry.locations
+          : [...registry.locations, "Zimbabwe"],
+      );
       if (seeded[0]) setSelectedAssetId(seeded[0].id);
       mockSeededRef.current = true;
 

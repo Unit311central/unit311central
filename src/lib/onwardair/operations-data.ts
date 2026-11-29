@@ -319,6 +319,7 @@ export function createOnwardAirAssetRegistry(): {
     assignedClientId: null,
     assignedToUserId: null,
     controlSource: seed.category === "Software Licence" ? "Cloud" : "RC",
+    description: "",
     notes: seed.notes,
   }));
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Search, X } from "lucide-react";
+import { Pencil, Plus, Search, X } from "lucide-react";
 
 import {
   ASSET_BUSINESS_LABELS,
@@ -18,6 +18,7 @@ import {
   isAircraftAsset,
   isRtkAsset,
   isSoftwareAsset,
+  normalizeAssetCategoryLabel,
   RTK_CALIBRATION_OPTIONS,
   assetStatusClass,
   stripWolfClassificationForUnit311,
@@ -53,7 +54,25 @@ type AddAssetFormState = {
   wolfAssetType: WolfAssetType | "";
   category: string;
   location: string;
+  assetTag: string;
+  model: string;
+  serialNumber: string;
+  operationalStatus: ManagedAsset["operationalStatus"];
+  purchaseDate: string;
+  description: string;
+  notes: string;
+  assignedClientId: string | null;
+  assignedToUserId: string | null;
+  firmwareVersion: string;
+  insuranceExpiry: string;
+  lastMaintenanceDate: string;
+  nextMaintenanceDue: string;
+  controlSource: ManagedAsset["controlSource"];
+  totalFlightHours: number;
+  storageUsedGb: number;
 };
+
+type ListEditorKind = "category" | "location";
 
 function FieldLabel({ children }: { children: React.ReactNode }) {
   return (
@@ -67,10 +86,14 @@ function inputClassName() {
   return "mt-1.5 w-full rounded-xl border border-white/10 bg-[#0b1524] px-3 py-2 text-sm text-white outline-none transition-colors focus:border-sky-400/50";
 }
 
-function ownershipBadge(asset: ManagedAsset) {
+function ownershipBadge(asset: ManagedAsset, clients: ManagedClient[]) {
   const normalized = applyDefaultAssetOwnership(asset);
   if (normalized.business !== "wolf") return "Unit311";
-  if (normalized.wolfAssetType === "client") return "WOLF · Client";
+  if (normalized.wolfAssetType === "client") {
+    const clientName =
+      clients.find((client) => client.id === normalized.assignedClientId)?.companyName ?? null;
+    return clientName ? `WOLF · Client · ${clientName}` : "WOLF · Client";
+  }
   if (normalized.wolfAssetType === "internal") return "WOLF · Internal";
   return "WOLF";
 }
@@ -86,7 +109,7 @@ function AddAssetModal({
 }) {
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm sm:p-8">
-      <div className="w-full max-w-2xl rounded-2xl border border-white/15 bg-[#0b1524] p-5 shadow-[0_24px_80px_rgba(0,0,0,0.55)]">
+      <div className="w-full max-w-3xl rounded-2xl border border-white/15 bg-[#0b1524] p-5 shadow-[0_24px_80px_rgba(0,0,0,0.55)]">
         <div className="mb-4 flex items-start justify-between gap-3">
           <h3 className="text-lg font-semibold text-white">{title}</h3>
           <button
@@ -104,6 +127,129 @@ function AddAssetModal({
   );
 }
 
+function EditableSelectField({
+  label,
+  ariaLabel,
+  value,
+  options,
+  onChange,
+  onAdd,
+  onRename,
+}: {
+  label: string;
+  ariaLabel: string;
+  value: string;
+  options: string[];
+  onChange: (value: string) => void;
+  onAdd: (name: string) => boolean;
+  onRename: (from: string, to: string) => boolean;
+}) {
+  const [draft, setDraft] = useState("");
+  const [mode, setMode] = useState<"idle" | "add" | "edit">("idle");
+  const [error, setError] = useState("");
+
+  function submit() {
+    const name = draft.trim();
+    if (!name) {
+      setError("Enter a name.");
+      return;
+    }
+    const ok = mode === "edit" ? onRename(value, name) : onAdd(name);
+    if (!ok) {
+      setError("That name already exists.");
+      return;
+    }
+    setDraft("");
+    setMode("idle");
+    setError("");
+  }
+
+  return (
+    <div>
+      <div className="flex items-center justify-between gap-2">
+        <FieldLabel>{label}</FieldLabel>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-white/55 hover:bg-white/5 hover:text-white"
+            onClick={() => {
+              setMode("add");
+              setDraft("");
+              setError("");
+            }}
+            aria-label={`Add ${label.toLowerCase()}`}
+          >
+            <Plus className="h-3 w-3" />
+            Add
+          </button>
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-white/55 hover:bg-white/5 hover:text-white disabled:opacity-40"
+            onClick={() => {
+              setMode("edit");
+              setDraft(value);
+              setError("");
+            }}
+            disabled={!value}
+            aria-label={`Edit ${label.toLowerCase()}`}
+          >
+            <Pencil className="h-3 w-3" />
+            Edit
+          </button>
+        </div>
+      </div>
+      <select
+        className={inputClassName()}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        aria-label={ariaLabel}
+      >
+        {options.map((option) => (
+          <option key={option} value={option}>
+            {option}
+          </option>
+        ))}
+      </select>
+      {mode !== "idle" ? (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <input
+            className={cn(inputClassName(), "mt-0 flex-1")}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            placeholder={mode === "add" ? `New ${label.toLowerCase()}` : `Rename ${label.toLowerCase()}`}
+            aria-label={mode === "add" ? `New ${label}` : `Rename ${label}`}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                submit();
+              }
+            }}
+          />
+          <button
+            type="button"
+            className="rounded-xl border border-sky-500/40 bg-sky-500/15 px-3 py-2 text-xs font-semibold text-sky-300"
+            onClick={submit}
+          >
+            Save
+          </button>
+          <button
+            type="button"
+            className="rounded-xl border border-white/15 px-3 py-2 text-xs font-semibold text-white/60"
+            onClick={() => {
+              setMode("idle");
+              setDraft("");
+              setError("");
+            }}
+          >
+            Cancel
+          </button>
+        </div>
+      ) : null}
+      {error ? <p className="mt-1 text-xs text-amber-200">{error}</p> : null}
+    </div>
+  );
+}
+
 export default function AssetManagementWorkspace({
   assets,
   categories,
@@ -113,6 +259,8 @@ export default function AssetManagementWorkspace({
   selectedAssetId,
   onSelectAsset,
   onAssetsChange,
+  onCategoriesChange,
+  onLocationsChange,
   onAssetPersist,
 }: AssetManagementWorkspaceProps) {
   const { showDetail, openDetail, closeDetail } = useMobileDetailPanel();
@@ -125,6 +273,14 @@ export default function AssetManagementWorkspace({
   const [addFormError, setAddFormError] = useState("");
   const [saving, setSaving] = useState(false);
 
+  const displayCategories = useMemo(
+    () =>
+      Array.from(
+        new Set(categories.map((category) => normalizeAssetCategoryLabel(category))),
+      ),
+    [categories],
+  );
+
   const selectedAsset = useMemo(() => {
     const found = assets.find((asset) => asset.id === selectedAssetId) ?? assets[0];
     return found ? applyDefaultAssetOwnership(found) : undefined;
@@ -134,19 +290,29 @@ export default function AssetManagementWorkspace({
     const query = assetSearchQuery.trim().toLowerCase();
     return assets.filter((asset) => {
       const normalized = applyDefaultAssetOwnership(asset);
-      const categoryMatch = categoryFilter === "All" || normalized.category === categoryFilter;
+      const categoryMatch =
+        categoryFilter === "All" ||
+        normalizeAssetCategoryLabel(normalized.category) ===
+          normalizeAssetCategoryLabel(categoryFilter);
       const locationMatch = locationFilter === "All" || normalized.location === locationFilter;
       if (!categoryMatch || !locationMatch) return false;
       if (!query) return true;
+      const clientName =
+        clients.find((client) => client.id === normalized.assignedClientId)?.companyName ?? "";
       const haystack =
-        `${normalized.assetTag} ${normalized.category} ${normalized.location} ${normalized.model} ${normalized.serialNumber} ${normalized.notes} ${ownershipBadge(normalized)}`.toLowerCase();
+        `${normalized.assetTag} ${normalized.category} ${normalized.location} ${normalized.model} ${normalized.serialNumber} ${normalized.description} ${normalized.notes} ${ownershipBadge(normalized, clients)} ${clientName}`.toLowerCase();
       return haystack.includes(query);
     });
-  }, [assets, assetSearchQuery, categoryFilter, locationFilter]);
+  }, [assets, assetSearchQuery, categoryFilter, locationFilter, clients]);
 
   const modelOptions = useMemo(
     () => (selectedAsset ? getModelsForCategory(selectedAsset.category) : []),
     [selectedAsset],
+  );
+
+  const addModelOptions = useMemo(
+    () => (addForm ? getModelsForCategory(addForm.category) : []),
+    [addForm],
   );
 
   async function persistAsset(asset: ManagedAsset) {
@@ -162,13 +328,96 @@ export default function AssetManagementWorkspace({
     }
   }
 
+  function upsertListValue(kind: ListEditorKind, name: string): boolean {
+    const trimmed = name.trim();
+    if (!trimmed) return false;
+    if (kind === "category") {
+      const nextName = normalizeAssetCategoryLabel(trimmed);
+      if (displayCategories.some((entry) => entry.toLowerCase() === nextName.toLowerCase())) {
+        return false;
+      }
+      onCategoriesChange?.([...displayCategories, nextName]);
+      return true;
+    }
+    if (locations.some((entry) => entry.toLowerCase() === trimmed.toLowerCase())) {
+      return false;
+    }
+    onLocationsChange?.([...locations, trimmed]);
+    return true;
+  }
+
+  function renameListValue(kind: ListEditorKind, from: string, to: string): boolean {
+    const nextName = kind === "category" ? normalizeAssetCategoryLabel(to.trim()) : to.trim();
+    if (!from || !nextName) return false;
+    if (kind === "category") {
+      if (
+        displayCategories.some(
+          (entry) =>
+            entry.toLowerCase() === nextName.toLowerCase() &&
+            entry.toLowerCase() !== from.toLowerCase(),
+        )
+      ) {
+        return false;
+      }
+      onCategoriesChange?.(
+        displayCategories.map((entry) =>
+          normalizeAssetCategoryLabel(entry) === normalizeAssetCategoryLabel(from)
+            ? nextName
+            : normalizeAssetCategoryLabel(entry),
+        ),
+      );
+      onAssetsChange(
+        assets.map((asset) =>
+          normalizeAssetCategoryLabel(asset.category) === normalizeAssetCategoryLabel(from)
+            ? { ...asset, category: nextName }
+            : asset,
+        ),
+      );
+      return true;
+    }
+    if (
+      locations.some(
+        (entry) => entry.toLowerCase() === nextName.toLowerCase() && entry.toLowerCase() !== from.toLowerCase(),
+      )
+    ) {
+      return false;
+    }
+    onLocationsChange?.(locations.map((entry) => (entry === from ? nextName : entry)));
+    onAssetsChange(
+      assets.map((asset) => (asset.location === from ? { ...asset, location: nextName } : asset)),
+    );
+    return true;
+  }
+
   function openAddAssetModal() {
+    const category = isGreenDesert
+      ? "Equipment"
+      : normalizeAssetCategoryLabel(displayCategories[0] ?? "Drone");
+    const location = isGreenDesert ? "" : locations[0] ?? "Oxford";
+    const models = getModelsForCategory(category);
+    const blank = createBlankAsset(displayCategories, locations, category, location || undefined);
     setAddFormError("");
     setAddForm({
       business: "unit311",
       wolfAssetType: "",
-      category: isGreenDesert ? "Equipment" : categories[0] ?? "Aircraft",
-      location: isGreenDesert ? "" : locations[0] ?? "Oxford",
+      category,
+      location,
+      assetTag: isGreenDesert ? "" : blank.assetTag,
+      model: isGreenDesert ? "" : models[0] ?? "",
+      serialNumber: "",
+      operationalStatus: blank.operationalStatus,
+      purchaseDate: blank.purchaseDate,
+      description: "",
+      notes: "",
+      assignedClientId: null,
+      assignedToUserId: blank.assignedToUserId,
+      firmwareVersion: blank.firmwareVersion,
+      insuranceExpiry: "",
+      lastMaintenanceDate: "",
+      nextMaintenanceDue: "",
+      controlSource: blank.controlSource,
+      totalFlightHours: 0,
+      storageUsedGb: 0,
     });
   }
 
@@ -178,24 +427,43 @@ export default function AssetManagementWorkspace({
       setAddFormError("Select a WOLF Asset Type (Internal or Client).");
       return;
     }
+    if (addForm.business === "wolf" && addForm.wolfAssetType === "client" && !addForm.assignedClientId) {
+      setAddFormError("Select a client name for this WOLF Client asset.");
+      return;
+    }
     setSaving(true);
     setAddFormError("");
     try {
       const next = createBlankAsset(
-        categories,
+        displayCategories,
         locations,
         addForm.category,
         addForm.location || (isGreenDesert ? "" : undefined),
       );
       next.business = addForm.business;
       next.wolfAssetType = addForm.business === "wolf" ? addForm.wolfAssetType || null : null;
-      if (isGreenDesert) {
-        next.assetTag = "";
-        next.model = "";
-        next.serialNumber = "";
-        next.notes = "";
-        next.location = addForm.location;
-      }
+      next.assetTag = addForm.assetTag.trim() || next.assetTag;
+      next.model = addForm.model;
+      next.serialNumber = addForm.serialNumber;
+      next.operationalStatus = addForm.operationalStatus;
+      next.purchaseDate = addForm.purchaseDate;
+      next.description = addForm.description;
+      next.notes = addForm.notes;
+      next.assignedClientId =
+        addForm.business === "wolf" && addForm.wolfAssetType === "client"
+          ? addForm.assignedClientId
+          : addForm.assignedClientId;
+      next.assignedToUserId = addForm.assignedToUserId;
+      next.firmwareVersion = addForm.firmwareVersion;
+      next.insuranceExpiry = addForm.insuranceExpiry;
+      next.lastMaintenanceDate = addForm.lastMaintenanceDate;
+      next.nextMaintenanceDue = addForm.nextMaintenanceDue;
+      next.controlSource = addForm.controlSource;
+      next.totalFlightHours = addForm.totalFlightHours;
+      next.storageUsedGb = addForm.storageUsedGb;
+      next.location = addForm.location;
+      next.category = normalizeAssetCategoryLabel(addForm.category);
+
       const normalized = stripWolfClassificationForUnit311(applyDefaultAssetOwnership(next));
       onAssetsChange([normalized, ...assets]);
       onSelectAsset(normalized.id);
@@ -212,16 +480,15 @@ export default function AssetManagementWorkspace({
   function patchSelected(patch: Partial<ManagedAsset>) {
     if (!selectedAsset) return;
     let next: ManagedAsset = { ...selectedAsset, ...patch };
-    if (patch.business === "unit311" || (patch.business === undefined && next.business === "unit311")) {
-      if (patch.business === "unit311") {
-        next.wolfAssetType = null;
-      }
+    if (patch.business === "unit311") {
+      next.wolfAssetType = null;
     }
     if (patch.location && patch.location !== selectedAsset.location) {
       next.assignedToUserId = getOwnerUserIdForRegion(patch.location);
     }
     if (patch.category && patch.category !== selectedAsset.category) {
       const models = getModelsForCategory(patch.category);
+      next.category = normalizeAssetCategoryLabel(patch.category);
       next.model = models.includes(next.model) ? next.model : models[0] ?? next.model;
       next.operationalStatus =
         patch.operationalStatus ??
@@ -249,6 +516,10 @@ export default function AssetManagementWorkspace({
     return user ? user.fullName : "Unassigned";
   }
 
+  const showDroneFields = addForm
+    ? isAircraftAsset({ category: addForm.category } as ManagedAsset)
+    : false;
+
   return (
     <div className="flex min-h-0 flex-col gap-4">
       <section className="rounded-2xl border border-white/15 bg-white/[0.04] p-4 shadow-[0_24px_64px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-xl sm:px-5 sm:py-4">
@@ -271,7 +542,7 @@ export default function AssetManagementWorkspace({
             aria-label="Filter by category"
           >
             <option value="All">All categories</option>
-            {categories.map((category) => (
+            {displayCategories.map((category) => (
               <option key={category} value={category}>
                 {category}
               </option>
@@ -354,13 +625,15 @@ export default function AssetManagementWorkspace({
                         <div>
                           <p className="font-mono text-sm font-semibold text-white">{normalized.assetTag}</p>
                           <p className="mt-1 text-xs text-white/45">
-                            {normalized.category} · {normalized.location}
+                            {normalizeAssetCategoryLabel(normalized.category)} · {normalized.location}
                           </p>
                           <p className="mt-0.5 text-[11px] text-white/35">
                             {normalized.model} · {clientName}
                           </p>
                           <p className="mt-0.5 text-[11px] text-white/35">Assigned to {assignedTo}</p>
-                          <p className="mt-0.5 text-[11px] text-sky-300/70">{ownershipBadge(normalized)}</p>
+                          <p className="mt-0.5 text-[11px] text-sky-300/70">
+                            {ownershipBadge(normalized, clients)}
+                          </p>
                         </div>
                         <span
                           className={cn(
@@ -385,7 +658,7 @@ export default function AssetManagementWorkspace({
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#60a5fa]">
-                  {selectedAsset.category}
+                  {normalizeAssetCategoryLabel(selectedAsset.category)}
                 </p>
                 <h2 className="mt-1 text-lg font-semibold text-white">
                   {selectedAsset.assetTag || "New Asset"}
@@ -393,7 +666,9 @@ export default function AssetManagementWorkspace({
                 <p className="mt-1 text-sm text-white/50">
                   Purchased {formatAssetDate(selectedAsset.purchaseDate)} · {selectedAsset.location}
                 </p>
-                <p className="mt-1 text-xs text-sky-300/80">{ownershipBadge(selectedAsset)}</p>
+                <p className="mt-1 text-xs text-sky-300/80">
+                  {ownershipBadge(selectedAsset, clients)}
+                </p>
               </div>
               <span
                 className={cn(
@@ -447,6 +722,27 @@ export default function AssetManagementWorkspace({
                   </select>
                 </div>
               ) : null}
+              {(selectedAsset.business ?? "unit311") === "wolf" &&
+              selectedAsset.wolfAssetType === "client" ? (
+                <div>
+                  <FieldLabel>Client Name</FieldLabel>
+                  <select
+                    className={inputClassName()}
+                    aria-label="Client Name"
+                    value={selectedAsset.assignedClientId ?? ""}
+                    onChange={(event) =>
+                      patchSelected({ assignedClientId: event.target.value || null })
+                    }
+                  >
+                    <option value="">Select client…</option>
+                    {clientOptions.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
               <div>
                 <FieldLabel>Asset Tag</FieldLabel>
                 <input
@@ -459,10 +755,10 @@ export default function AssetManagementWorkspace({
                 <FieldLabel>Category</FieldLabel>
                 <select
                   className={inputClassName()}
-                  value={selectedAsset.category}
+                  value={normalizeAssetCategoryLabel(selectedAsset.category)}
                   onChange={(event) => patchSelected({ category: event.target.value })}
                 >
-                  {categories.map((category) => (
+                  {displayCategories.map((category) => (
                     <option key={category} value={category}>
                       {category}
                     </option>
@@ -625,23 +921,26 @@ export default function AssetManagementWorkspace({
                   </div>
                 </>
               )}
-              <div>
-                <FieldLabel>Assigned Client</FieldLabel>
-                <select
-                  className={inputClassName()}
-                  value={selectedAsset.assignedClientId ?? ""}
-                  onChange={(event) =>
-                    patchSelected({ assignedClientId: event.target.value || null })
-                  }
-                >
-                  <option value="">Unassigned</option>
-                  {clientOptions.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {(selectedAsset.business ?? "unit311") !== "wolf" ||
+              selectedAsset.wolfAssetType !== "client" ? (
+                <div>
+                  <FieldLabel>Assigned Client</FieldLabel>
+                  <select
+                    className={inputClassName()}
+                    value={selectedAsset.assignedClientId ?? ""}
+                    onChange={(event) =>
+                      patchSelected({ assignedClientId: event.target.value || null })
+                    }
+                  >
+                    <option value="">Unassigned</option>
+                    {clientOptions.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
               <div>
                 <FieldLabel>Assigned To</FieldLabel>
                 <select
@@ -695,6 +994,15 @@ export default function AssetManagementWorkspace({
                 </>
               )}
               <div className="sm:col-span-2">
+                <FieldLabel>Description</FieldLabel>
+                <textarea
+                  rows={2}
+                  className={cn(inputClassName(), "resize-y")}
+                  value={selectedAsset.description ?? ""}
+                  onChange={(event) => patchSelected({ description: event.target.value })}
+                />
+              </div>
+              <div className="sm:col-span-2">
                 <FieldLabel>Notes</FieldLabel>
                 <textarea
                   rows={3}
@@ -723,6 +1031,8 @@ export default function AssetManagementWorkspace({
                     ...addForm,
                     business,
                     wolfAssetType: business === "unit311" ? "" : addForm.wolfAssetType,
+                    assignedClientId:
+                      business === "unit311" ? addForm.assignedClientId : addForm.assignedClientId,
                   });
                   setAddFormError("");
                 }}
@@ -746,9 +1056,12 @@ export default function AssetManagementWorkspace({
                       : ""
                   }
                   onChange={(event) => {
+                    const wolfAssetType = wolfTypeValueFromLabel(event.target.value) ?? "";
                     setAddForm({
                       ...addForm,
-                      wolfAssetType: wolfTypeValueFromLabel(event.target.value) ?? "",
+                      wolfAssetType,
+                      assignedClientId:
+                        wolfAssetType === "client" ? addForm.assignedClientId : null,
                     });
                     setAddFormError("");
                   }}
@@ -763,35 +1076,346 @@ export default function AssetManagementWorkspace({
                 </select>
               </div>
             ) : null}
+            {addForm.business === "wolf" && addForm.wolfAssetType === "client" ? (
+              <div className="sm:col-span-2">
+                <FieldLabel>Client Name</FieldLabel>
+                <select
+                  className={inputClassName()}
+                  value={addForm.assignedClientId ?? ""}
+                  onChange={(event) =>
+                    setAddForm({ ...addForm, assignedClientId: event.target.value || null })
+                  }
+                  aria-label="Client Name"
+                >
+                  <option value="">Select client…</option>
+                  {clientOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                {clientOptions.length === 0 ? (
+                  <p className="mt-1 text-xs text-white/45">
+                    No clients loaded yet. Open Clients or refresh, then re-open Add Asset.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+
+            <EditableSelectField
+              label="Category"
+              ariaLabel="New asset category"
+              value={addForm.category}
+              options={displayCategories}
+              onChange={(category) => {
+                const models = getModelsForCategory(category);
+                setAddForm({
+                  ...addForm,
+                  category,
+                  model: models.includes(addForm.model) ? addForm.model : models[0] ?? "",
+                });
+              }}
+              onAdd={(name) => {
+                const ok = upsertListValue("category", name);
+                if (ok) {
+                  setAddForm((current) =>
+                    current
+                      ? {
+                          ...current,
+                          category: normalizeAssetCategoryLabel(name),
+                          model: getModelsForCategory(name)[0] ?? "",
+                        }
+                      : current,
+                  );
+                }
+                return ok;
+              }}
+              onRename={(from, to) => {
+                const ok = renameListValue("category", from, to);
+                if (ok) {
+                  setAddForm((current) =>
+                    current && current.category === from
+                      ? { ...current, category: normalizeAssetCategoryLabel(to) }
+                      : current,
+                  );
+                }
+                return ok;
+              }}
+            />
+
+            <EditableSelectField
+              label="Location"
+              ariaLabel="New asset location"
+              value={addForm.location}
+              options={locations}
+              onChange={(location) =>
+                setAddForm({
+                  ...addForm,
+                  location,
+                  assignedToUserId: getOwnerUserIdForRegion(location),
+                })
+              }
+              onAdd={(name) => {
+                const ok = upsertListValue("location", name);
+                if (ok) {
+                  setAddForm((current) =>
+                    current
+                      ? {
+                          ...current,
+                          location: name.trim(),
+                          assignedToUserId: getOwnerUserIdForRegion(name.trim()),
+                        }
+                      : current,
+                  );
+                }
+                return ok;
+              }}
+              onRename={(from, to) => {
+                const ok = renameListValue("location", from, to);
+                if (ok) {
+                  setAddForm((current) =>
+                    current && current.location === from
+                      ? {
+                          ...current,
+                          location: to.trim(),
+                          assignedToUserId: getOwnerUserIdForRegion(to.trim()),
+                        }
+                      : current,
+                  );
+                }
+                return ok;
+              }}
+            />
+
             <div>
-              <FieldLabel>Category</FieldLabel>
+              <FieldLabel>Asset Tag</FieldLabel>
+              <input
+                className={inputClassName()}
+                value={addForm.assetTag}
+                onChange={(event) => setAddForm({ ...addForm, assetTag: event.target.value })}
+                aria-label="Asset Tag"
+              />
+            </div>
+            <div>
+              <FieldLabel>Model</FieldLabel>
               <select
                 className={inputClassName()}
-                value={addForm.category}
-                onChange={(event) => setAddForm({ ...addForm, category: event.target.value })}
-                aria-label="New asset category"
+                value={addForm.model}
+                onChange={(event) => setAddForm({ ...addForm, model: event.target.value })}
+                aria-label="Model"
               >
-                {categories.map((category) => (
-                  <option key={category} value={category}>
-                    {category}
+                {addModelOptions.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+                {!addModelOptions.includes(addForm.model) && addForm.model ? (
+                  <option value={addForm.model}>{addForm.model}</option>
+                ) : null}
+              </select>
+            </div>
+            <div>
+              <FieldLabel>Serial Number</FieldLabel>
+              <input
+                className={inputClassName()}
+                value={addForm.serialNumber}
+                onChange={(event) => setAddForm({ ...addForm, serialNumber: event.target.value })}
+                aria-label="Serial Number"
+              />
+            </div>
+            <div>
+              <FieldLabel>Operational Status</FieldLabel>
+              <select
+                className={inputClassName()}
+                value={addForm.operationalStatus}
+                onChange={(event) =>
+                  setAddForm({
+                    ...addForm,
+                    operationalStatus: event.target.value as ManagedAsset["operationalStatus"],
+                  })
+                }
+                aria-label="Operational Status"
+              >
+                {ASSET_STATUS_OPTIONS.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
                   </option>
                 ))}
               </select>
             </div>
             <div>
-              <FieldLabel>Location</FieldLabel>
+              <FieldLabel>Purchase Date</FieldLabel>
+              <input
+                type="date"
+                className={inputClassName()}
+                value={addForm.purchaseDate}
+                onChange={(event) => setAddForm({ ...addForm, purchaseDate: event.target.value })}
+                aria-label="Purchase Date"
+              />
+            </div>
+            <div>
+              <FieldLabel>Firmware Version</FieldLabel>
               <select
                 className={inputClassName()}
-                value={addForm.location}
-                onChange={(event) => setAddForm({ ...addForm, location: event.target.value })}
-                aria-label="New asset location"
+                value={addForm.firmwareVersion}
+                onChange={(event) => setAddForm({ ...addForm, firmwareVersion: event.target.value })}
+                aria-label="Firmware Version"
               >
-                {locations.map((location) => (
-                  <option key={location} value={location}>
-                    {location}
+                {FIRMWARE_VERSION_OPTIONS.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
                   </option>
                 ))}
               </select>
+            </div>
+            <div>
+              <FieldLabel>Assigned To</FieldLabel>
+              <select
+                className={inputClassName()}
+                value={addForm.assignedToUserId ?? ""}
+                onChange={(event) =>
+                  setAddForm({ ...addForm, assignedToUserId: event.target.value || null })
+                }
+                aria-label="Assigned To"
+              >
+                <option value="">Unassigned</option>
+                {userOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {addForm.business !== "wolf" || addForm.wolfAssetType !== "client" ? (
+              <div>
+                <FieldLabel>Assigned Client</FieldLabel>
+                <select
+                  className={inputClassName()}
+                  value={addForm.assignedClientId ?? ""}
+                  onChange={(event) =>
+                    setAddForm({ ...addForm, assignedClientId: event.target.value || null })
+                  }
+                  aria-label="Assigned Client"
+                >
+                  <option value="">Unassigned</option>
+                  {clientOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+            <div>
+              <FieldLabel>Insurance Expiry</FieldLabel>
+              <input
+                type="date"
+                className={inputClassName()}
+                value={addForm.insuranceExpiry}
+                onChange={(event) => setAddForm({ ...addForm, insuranceExpiry: event.target.value })}
+                aria-label="Insurance Expiry"
+              />
+            </div>
+            <div>
+              <FieldLabel>Last Maintenance</FieldLabel>
+              <input
+                type="date"
+                className={inputClassName()}
+                value={addForm.lastMaintenanceDate}
+                onChange={(event) =>
+                  setAddForm({ ...addForm, lastMaintenanceDate: event.target.value })
+                }
+                aria-label="Last Maintenance"
+              />
+            </div>
+            <div>
+              <FieldLabel>Next Maintenance Due</FieldLabel>
+              <input
+                type="date"
+                className={inputClassName()}
+                value={addForm.nextMaintenanceDue}
+                onChange={(event) =>
+                  setAddForm({ ...addForm, nextMaintenanceDue: event.target.value })
+                }
+                aria-label="Next Maintenance Due"
+              />
+            </div>
+            {showDroneFields ? (
+              <>
+                <div>
+                  <FieldLabel>Control Source</FieldLabel>
+                  <select
+                    className={inputClassName()}
+                    value={addForm.controlSource}
+                    onChange={(event) =>
+                      setAddForm({
+                        ...addForm,
+                        controlSource: event.target.value as ManagedAsset["controlSource"],
+                      })
+                    }
+                    aria-label="Control Source"
+                  >
+                    {CONTROL_SOURCE_OPTIONS.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <FieldLabel>Total Flight Hours</FieldLabel>
+                  <input
+                    type="number"
+                    min={0}
+                    className={inputClassName()}
+                    value={addForm.totalFlightHours}
+                    onChange={(event) =>
+                      setAddForm({
+                        ...addForm,
+                        totalFlightHours: Number(event.target.value) || 0,
+                      })
+                    }
+                    aria-label="Total Flight Hours"
+                  />
+                </div>
+                <div>
+                  <FieldLabel>Storage Used (GB)</FieldLabel>
+                  <input
+                    type="number"
+                    min={0}
+                    className={inputClassName()}
+                    value={addForm.storageUsedGb}
+                    onChange={(event) =>
+                      setAddForm({
+                        ...addForm,
+                        storageUsedGb: Number(event.target.value) || 0,
+                      })
+                    }
+                    aria-label="Storage Used (GB)"
+                  />
+                </div>
+              </>
+            ) : null}
+            <div className="sm:col-span-2">
+              <FieldLabel>Description</FieldLabel>
+              <textarea
+                rows={2}
+                className={cn(inputClassName(), "resize-y")}
+                value={addForm.description}
+                onChange={(event) => setAddForm({ ...addForm, description: event.target.value })}
+                aria-label="Description"
+                placeholder="Purpose, configuration, or deployment notes…"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <FieldLabel>Notes</FieldLabel>
+              <textarea
+                rows={2}
+                className={cn(inputClassName(), "resize-y")}
+                value={addForm.notes}
+                onChange={(event) => setAddForm({ ...addForm, notes: event.target.value })}
+                aria-label="Notes"
+              />
             </div>
           </div>
           {addFormError ? (

@@ -25,9 +25,10 @@ function read(rel: string) {
 }
 
 {
-  const blank = createBlankAsset(["Aircraft"], ["Oxford"]);
+  const blank = createBlankAsset(["Drone"], ["Oxford"]);
   assert.equal(blank.business, "unit311");
   assert.equal(blank.wolfAssetType, null);
+  assert.equal(blank.description, "");
   console.log("ok  blank asset defaults to Unit311");
 }
 
@@ -46,7 +47,7 @@ function read(rel: string) {
 
 {
   const wolfInternal = stripWolfClassificationForUnit311({
-    ...createBlankAsset(["Aircraft"], ["Oxford"]),
+    ...createBlankAsset(["Drone"], ["Oxford"]),
     business: "wolf",
     wolfAssetType: "internal",
   });
@@ -78,11 +79,22 @@ function read(rel: string) {
   assert.match(workspace, /Add Asset/);
   assert.match(workspace, /Business/);
   assert.match(workspace, /WOLF Asset Type/);
+  assert.match(workspace, /Client Name/);
+  assert.match(workspace, /Description/);
+  assert.match(workspace, /EditableSelectField/);
   assert.match(workspace, /ASSET_BUSINESS_LABELS/);
   assert.match(workspace, /WOLF_ASSET_TYPE_LABELS/);
   assert.match(workspace, /addForm\.business === "wolf"/);
   assert.match(workspace, /onAssetPersist/);
-  console.log("ok  Add Asset modal exposes Business + conditional WOLF Asset Type");
+  console.log("ok  Add Asset modal exposes ownership, client, description, editable lists");
+}
+
+{
+  const data = read("src/lib/asset-management-data.ts");
+  assert.match(data, /"Drone"/);
+  assert.match(data, /"Zimbabwe"/);
+  assert.doesNotMatch(data, /DEFAULT_ASSET_CATEGORIES = \[[^\]]*\"Aircraft\"/);
+  console.log("ok  defaults use Drone category and include Zimbabwe");
 }
 
 {

@@ -90,13 +90,15 @@ export type ManagedAsset = {
   assignedClientId: string | null;
   assignedToUserId: string | null;
   controlSource: ControlSource;
+  /** Short description of the asset purpose / configuration. */
+  description: string;
   notes: string;
   /** Links live simulator telemetry when set (matches DRONE_ID). */
   telemetryDroneId?: string;
 };
 
 export const DEFAULT_ASSET_CATEGORIES = [
-  "Aircraft",
+  "Drone",
   "RTK Base Station",
   "Battery",
   "Remote Controller",
@@ -118,9 +120,16 @@ export const TECHNOLOGY_ASSET_CATEGORIES = [
   "Peripheral",
 ] as const;
 
-export const DEFAULT_ASSET_LOCATIONS = ["Barcelona", "Porto", "Oxford"] as const;
+export const DEFAULT_ASSET_LOCATIONS = [
+  "Barcelona",
+  "Porto",
+  "Oxford",
+  "Zimbabwe",
+] as const;
 
 export const MODELS_BY_CATEGORY: Record<string, string[]> = {
+  Drone: ["DJI Matrice 4T"],
+  /** @deprecated legacy seed label — treated as Drone */
   Aircraft: ["DJI Matrice 4T"],
   "RTK Base Station": [
     "DJI D-RTK 3 Multifunctional Station",
@@ -209,6 +218,8 @@ function locationCode(location: string) {
       return "PRT";
     case "Oxford":
       return "OXF";
+    case "Zimbabwe":
+      return "ZWE";
     case "London":
       return "LDN";
     case "Cambridge":
@@ -222,6 +233,7 @@ function locationCode(location: string) {
 
 function categoryPrefix(category: string) {
   switch (category) {
+    case "Drone":
     case "Aircraft":
       return "M4T";
     case "RTK Base Station":
@@ -322,10 +334,12 @@ function buildSeedAsset(seed: SeedAsset): ManagedAsset {
     lastMaintenanceDate: "2026-05-01",
     nextMaintenanceDue: "2026-11-01",
     totalFlightHours: seed.totalFlightHours ?? 0,
-    storageUsedGb: seed.category === "Aircraft" ? 64 : 0,
+    storageUsedGb:
+      seed.category === "Aircraft" || seed.category === "Drone" ? 64 : 0,
     assignedClientId: seed.assignedClientId ?? null,
     assignedToUserId: seed.assignedToUserId ?? getOwnerUserIdForRegion(seed.location),
     controlSource: seed.category === "Software Licence" ? "Cloud" : "RC",
+    description: "",
     notes: seed.notes ?? "",
     telemetryDroneId: seed.telemetryDroneId,
     business: "unit311",
@@ -342,7 +356,7 @@ function seedsForLocation(
 
   return [
     {
-      category: "Aircraft",
+      category: "Drone",
       location,
       assetTag: `DC-M4T-${code}`,
       model: "DJI Matrice 4T",
@@ -1308,7 +1322,11 @@ export function createInitialAssets(): ManagedAsset[] {
 }
 
 export function getModelsForCategory(category: string): string[] {
-  return MODELS_BY_CATEGORY[category] ?? ["Other / Custom"];
+  const normalized = normalizeAssetCategoryLabel(category);
+  return (
+    MODELS_BY_CATEGORY[normalized] ??
+    MODELS_BY_CATEGORY[category] ?? ["Other / Custom"]
+  );
 }
 
 export function createBlankAsset(
@@ -1345,6 +1363,7 @@ export function createBlankAsset(
     assignedClientId: null,
     assignedToUserId: getOwnerUserIdForRegion(resolvedLocation),
     controlSource: resolvedCategory === "Software Licence" ? "Cloud" : "RC",
+    description: "",
     notes: "",
   };
 }
@@ -1382,7 +1401,12 @@ export function formatAssetDate(value: string) {
 }
 
 export function isAircraftAsset(asset: ManagedAsset) {
-  return asset.category === "Aircraft";
+  return asset.category === "Aircraft" || asset.category === "Drone";
+}
+
+/** Normalize legacy "Aircraft" category label to "Drone". */
+export function normalizeAssetCategoryLabel(category: string) {
+  return category === "Aircraft" ? "Drone" : category;
 }
 
 export function isRtkAsset(asset: ManagedAsset) {
