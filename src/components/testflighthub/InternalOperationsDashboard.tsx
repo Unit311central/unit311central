@@ -762,13 +762,15 @@ export default function InternalOperationsDashboard({
       activeView === "projects-internal" ||
       activeView === "projects-external" ||
       activeView === "calendar";
-    if (!needsClients || clientsLoadedRef.current) return;
-    clientsLoadedRef.current = true;
+    if (!needsClients) return;
+    const reloadClients = activeView === "assets";
+    if (clientsLoadedRef.current && !reloadClients) return;
+    if (!clientsLoadedRef.current) clientsLoadedRef.current = true;
 
     void fetchCachedJson<{ clients?: ManagedClient[] }>(
       PLATFORM_CACHE_KEYS.clients,
       "/api/clients",
-      { ttlMs: 120_000 },
+      reloadClients ? { ttlMs: 0 } : { ttlMs: 120_000 },
     )
       .then((data) => {
         // Always replace — empty workspace must not keep mock/Unit311 seed clients.

@@ -505,6 +505,14 @@ export default function AssetManagementWorkspace({
     label: client.companyName,
   }));
 
+  const wolfClientOptions = useMemo(
+    () =>
+      clients
+        .filter((client) => client.clientType === "wolf")
+        .map((client) => ({ value: client.id, label: client.companyName })),
+    [clients],
+  );
+
   const userOptions = users.map((user) => ({
     value: user.id,
     label: `${user.fullName} · ${user.region}`,
@@ -735,12 +743,18 @@ export default function AssetManagementWorkspace({
                     }
                   >
                     <option value="">Select client…</option>
-                    {clientOptions.map((option) => (
+                    {wolfClientOptions.map((option) => (
                       <option key={option.value} value={option.value}>
                         {option.label}
                       </option>
                     ))}
                   </select>
+                  {wolfClientOptions.length === 0 ? (
+                    <p className="mt-1 text-xs text-white/45">
+                      No WOLF clients in the directory yet. Add a client with classification WOLF
+                      under Clients, or refresh this page.
+                    </p>
+                  ) : null}
                 </div>
               ) : null}
               <div>
@@ -1088,15 +1102,15 @@ export default function AssetManagementWorkspace({
                   aria-label="Client Name"
                 >
                   <option value="">Select client…</option>
-                  {clientOptions.map((option) => (
+                  {wolfClientOptions.map((option) => (
                     <option key={option.value} value={option.value}>
                       {option.label}
                     </option>
                   ))}
                 </select>
-                {clientOptions.length === 0 ? (
+                {wolfClientOptions.length === 0 ? (
                   <p className="mt-1 text-xs text-white/45">
-                    No clients loaded yet. Open Clients or refresh, then re-open Add Asset.
+                    No WOLF clients loaded. Open Clients to add one (type WOLF), or refresh this page.
                   </p>
                 ) : null}
               </div>
