@@ -505,13 +505,24 @@ export default function AssetManagementWorkspace({
     label: client.companyName,
   }));
 
-  const wolfClientOptions = useMemo(
-    () =>
-      clients
-        .filter((client) => client.clientType === "wolf")
-        .map((client) => ({ value: client.id, label: client.companyName })),
-    [clients],
-  );
+  const wolfClientOptions = useMemo(() => {
+    const sorted = [...clients]
+      .filter((client) => client.clientType === "wolf")
+      .sort((a, b) => {
+        const aActive = a.accountStatus === "Active" ? 0 : 1;
+        const bActive = b.accountStatus === "Active" ? 0 : 1;
+        return aActive - bActive || a.companyName.localeCompare(b.companyName);
+      });
+    const seen = new Set<string>();
+    return sorted
+      .filter((client) => {
+        const key = client.companyName.trim().toLowerCase();
+        if (!key || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .map((client) => ({ value: client.id, label: client.companyName }));
+  }, [clients]);
 
   const userOptions = users.map((user) => ({
     value: user.id,

@@ -38,6 +38,22 @@ function presentContextValue(value: unknown): unknown {
  * Read the sales context from the query string and, when present, a JSON body.
  * The two sources must agree. An empty value means "not supplied".
  */
+/** True when the HTTP request explicitly scoped sales data (query/body or WOLF Sentinel host). */
+export function hasExplicitSalesBusinessContextRequest(
+  request: Request,
+  body?: unknown,
+): boolean {
+  if (requestTargetsWolfSentinel(request.headers)) return true;
+  const fromQuery = presentContextValue(
+    new URL(request.url).searchParams.get(SALES_BUSINESS_CONTEXT_FIELD),
+  );
+  const fromBody =
+    body && typeof body === "object"
+      ? presentContextValue((body as Record<string, unknown>)[SALES_BUSINESS_CONTEXT_FIELD])
+      : undefined;
+  return fromQuery !== undefined || fromBody !== undefined;
+}
+
 export function readRequestedSalesBusinessContext(request: Request, body?: unknown): unknown {
   if (requestTargetsWolfSentinel(request.headers)) return "wolf";
   const fromQuery = presentContextValue(

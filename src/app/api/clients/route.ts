@@ -13,6 +13,7 @@ import { apiErrorStatus } from "@/lib/api-error-status";
 import { createInternalClient, listInternalClients } from "@/lib/internal-clients-service";
 import {
   filterClientsForRequestedSalesContext,
+  hasExplicitSalesBusinessContextRequest,
   readRequestedSalesBusinessContext,
   resolveSalesBusinessContext,
   salesBusinessContextStatus,
@@ -48,10 +49,13 @@ export async function GET(request: NextRequest) {
       workspaceSlug: workspace.slug,
       requested: requestedContext,
     });
+    const scopeClientsBySalesContext = hasExplicitSalesBusinessContextRequest(request);
     const clients = await listInternalClients({
       workspaceId: workspace.id,
       workspaceSlug: workspace.slug,
-      ...(businessContext ? { clientType: businessContext } : {}),
+      ...(scopeClientsBySalesContext && businessContext
+        ? { clientType: businessContext }
+        : {}),
     });
     // Talanton portfolio companies are investments (Portfolio Companies), not BC clients.
     const workspaceClients =

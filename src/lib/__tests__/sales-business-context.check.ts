@@ -6,6 +6,7 @@ import {
   clientsVisibleInSalesContext,
   filterClientsForRequestedSalesContext,
   DEFAULT_SALES_BUSINESS_CONTEXT,
+  hasExplicitSalesBusinessContextRequest,
   readRequestedSalesBusinessContext,
   resolveSalesBusinessContext,
   SalesBusinessContextError,
@@ -70,6 +71,16 @@ assert.equal(
   "wolf",
 );
 assert.equal(readRequestedSalesBusinessContext(request("https://internal.example/api")), undefined);
+assert.equal(
+  hasExplicitSalesBusinessContextRequest(request("https://internal.example/api/clients")),
+  false,
+);
+assert.equal(
+  hasExplicitSalesBusinessContextRequest(
+    request("https://internal.example/api/clients?businessContext=wolf"),
+  ),
+  true,
+);
 
 const unit311 = salesRecordScope({ id: "unit-id", slug: "unit311" });
 assert.deepEqual(unit311, {
