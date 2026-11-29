@@ -16,8 +16,62 @@ export type RtkCalibrationMode =
 
 export type ControlSource = "RC" | "App" | "Cloud";
 
+export const ASSET_BUSINESS_LABELS = ["Unit311", "WOLF"] as const;
+export type AssetBusinessLabel = (typeof ASSET_BUSINESS_LABELS)[number];
+
+export type AssetBusinessOwnership = "unit311" | "wolf";
+
+export const WOLF_ASSET_TYPE_LABELS = ["Internal", "Client"] as const;
+export type WolfAssetTypeLabel = (typeof WOLF_ASSET_TYPE_LABELS)[number];
+
+export type WolfAssetType = "internal" | "client";
+
+export function businessLabelFromValue(value: AssetBusinessOwnership): AssetBusinessLabel {
+  return value === "wolf" ? "WOLF" : "Unit311";
+}
+
+export function businessValueFromLabel(label: string): AssetBusinessOwnership {
+  return label.trim().toLowerCase() === "wolf" ? "wolf" : "unit311";
+}
+
+export function wolfTypeLabelFromValue(value: WolfAssetType | null | undefined): WolfAssetTypeLabel | "" {
+  if (value === "internal") return "Internal";
+  if (value === "client") return "Client";
+  return "";
+}
+
+export function wolfTypeValueFromLabel(label: string): WolfAssetType | null {
+  const normalized = label.trim().toLowerCase();
+  if (normalized === "internal") return "internal";
+  if (normalized === "client") return "client";
+  return null;
+}
+
+export function applyDefaultAssetOwnership(asset: ManagedAsset): ManagedAsset {
+  const business: AssetBusinessOwnership =
+    asset.business === "wolf" ? "wolf" : "unit311";
+  if (business === "unit311") {
+    return { ...asset, business, wolfAssetType: null };
+  }
+  return {
+    ...asset,
+    business,
+    wolfAssetType: asset.wolfAssetType ?? null,
+  };
+}
+
+export function stripWolfClassificationForUnit311(asset: ManagedAsset): ManagedAsset {
+  const normalized = applyDefaultAssetOwnership(asset);
+  if (normalized.business !== "unit311") return normalized;
+  return { ...normalized, wolfAssetType: null };
+}
+
 export type ManagedAsset = {
   id: string;
+  /** Operational business owner (Unit311 vs WOLF). Legacy assets default to unit311. */
+  business: AssetBusinessOwnership;
+  /** Required when business is wolf; cleared for Unit311 assets. */
+  wolfAssetType: WolfAssetType | null;
   assetTag: string;
   category: string;
   location: string;
@@ -140,8 +194,11 @@ export type AssetRegistryState = {
 let assetCounter = 0;
 
 export function createAssetId() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `asset-${crypto.randomUUID()}`;
+  }
   assetCounter += 1;
-  return `asset-${assetCounter}`;
+  return `asset-${Date.now()}-${assetCounter}`;
 }
 
 function locationCode(location: string) {
@@ -271,6 +328,8 @@ function buildSeedAsset(seed: SeedAsset): ManagedAsset {
     controlSource: seed.category === "Software Licence" ? "Cloud" : "RC",
     notes: seed.notes ?? "",
     telemetryDroneId: seed.telemetryDroneId,
+    business: "unit311",
+    wolfAssetType: null,
   };
 }
 
@@ -1266,6 +1325,8 @@ export function createBlankAsset(
 
   return {
     id: createAssetId(),
+    business: "unit311",
+    wolfAssetType: null,
     assetTag: `${prefix}-${code}-NEW`,
     category: resolvedCategory,
     location: resolvedLocation,

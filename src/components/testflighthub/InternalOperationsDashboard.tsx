@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { usePathname, useSearchParams } from "next/navigation";
 
 import {
+  applyDefaultAssetOwnership,
   createInitialAssetRegistry,
   type ManagedAsset,
 } from "@/lib/asset-management-data";
@@ -644,27 +645,71 @@ export default function InternalOperationsDashboard({
 
   // Seed mock registries only when a module that needs them is first opened.
   // Resolve the registry in-effect so host-specific seeds (ABHI / CorpCentre) see `window`.
+  // Persistable Operations → Assets overlays seed data from /api/operations/managed-assets.
   useEffect(() => {
     const needsAssets =
       activeView === "assets" ||
       activeView === "inventory-management" ||
-      activeView === "fleet";
+      activeView === "fleet" ||
+      activeView === "technology-devices";
     const needsReps = activeView === "representatives";
     if (!needsAssets && !needsReps) return;
     if (mockSeededRef.current && assets.length > 0 && representatives.length > 0) return;
 
     if (needsAssets && assets.length === 0) {
       const registry = createInitialAssetRegistry();
-      setAssets(registry.assets);
+      const seeded = registry.assets.map((asset) => applyDefaultAssetOwnership(asset));
+      setAssets(seeded);
       setAssetCategories(registry.categories);
       setAssetLocations(registry.locations);
-      if (registry.assets[0]) setSelectedAssetId(registry.assets[0].id);
+      if (seeded[0]) setSelectedAssetId(seeded[0].id);
       mockSeededRef.current = true;
+
+      void (async () => {
+        try {
+          const response = await fetch("/api/operations/managed-assets", { cache: "no-store" });
+          if (!response.ok) return;
+          const payload = (await response.json()) as { assets?: ManagedAsset[] };
+          const persisted = (payload.assets ?? []).map((asset) =>
+            applyDefaultAssetOwnership(asset),
+          );
+          if (persisted.length === 0) return;
+          const persistedIds = new Set(persisted.map((asset) => asset.id));
+          const merged = [
+            ...persisted,
+            ...seeded.filter((asset) => !persistedIds.has(asset.id)),
+          ];
+          setAssets(merged);
+          if (persisted[0]) setSelectedAssetId(persisted[0].id);
+        } catch {
+          // Keep seeded registry when persistence is unavailable.
+        }
+      })();
     }
     if (needsReps && representatives.length === 0) {
       setRepresentatives(createInitialRepresentatives());
     }
   }, [activeView, assets.length, representatives.length]);
+
+  const persistManagedAsset = useCallback(async (asset: ManagedAsset) => {
+    const response = await fetch("/api/operations/managed-assets", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(applyDefaultAssetOwnership(asset)),
+    });
+    if (!response.ok) {
+      const payload = (await response.json().catch(() => ({}))) as { error?: string };
+      throw new Error(payload.error || "Failed to save asset.");
+    }
+    const payload = (await response.json()) as { asset?: ManagedAsset };
+    if (payload.asset) {
+      const saved = applyDefaultAssetOwnership(payload.asset);
+      setAssets((current) => {
+        const without = current.filter((entry) => entry.id !== saved.id);
+        return [saved, ...without];
+      });
+    }
+  }, []);
 
   useEffect(() => {
     const needsUsers =
@@ -1059,6 +1104,7 @@ export default function InternalOperationsDashboard({
                 onAssetsChange={setAssets}
                 onCategoriesChange={setAssetCategories}
                 onLocationsChange={setAssetLocations}
+                onAssetPersist={persistManagedAsset}
               />
             </div>
           )}
@@ -1586,6 +1632,7 @@ export default function InternalOperationsDashboard({
                 onAssetsChange={setAssets}
                 onCategoriesChange={setAssetCategories}
                 onLocationsChange={setAssetLocations}
+                onAssetPersist={persistManagedAsset}
               />
             </div>
           )}

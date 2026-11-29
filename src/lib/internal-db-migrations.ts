@@ -113,6 +113,8 @@ export const EXECUTIVE_CALL_WEBRTC_SIGNALS_MIGRATION_PATH =
   "supabase/migrations/085_executive_call_webrtc_signals.sql";
 export const SOFTWARE_ASSET_REGISTER_MIGRATION_PATH =
   "supabase/migrations/086_software_asset_register.sql";
+export const OPERATIONS_MANAGED_ASSETS_MIGRATION_PATH =
+  "supabase/migrations/232_operations_managed_assets.sql";
 export const SOFTWARE_PROVIDER_BILLING_MIGRATION_PATH =
   "supabase/migrations/138_software_provider_billing.sql";
 export const SALES_MANAGEMENT_FOUNDATION_MIGRATION_PATH =
@@ -290,6 +292,53 @@ export async function withSoftwareAssetRegisterTables<T>(
   }
 
   throw new Error("software_assets table is unavailable.");
+}
+
+export async function ensureOperationsManagedAssetsTable(): Promise<boolean> {
+  const exists = await tableExistsViaManagementApi("operations_managed_assets");
+  if (exists === true) return true;
+
+  const dbUrl = getDatabaseUrl();
+  if (dbUrl) {
+    const client = new Client({ connectionString: dbUrl, ssl: { rejectUnauthorized: false } });
+    try {
+      await client.connect();
+      if (await tableExists(client, "operations_managed_assets")) return true;
+      await applyMigration(client, OPERATIONS_MANAGED_ASSETS_MIGRATION_PATH);
+      await reloadPostgrestSchema();
+      return true;
+    } catch (error) {
+      if (!isDirectDbConnectionError(error)) {
+        console.warn("[operations-managed-assets] direct DB ensure failed", error);
+      }
+    } finally {
+      await client.end().catch(() => undefined);
+    }
+  }
+
+  const applied = await applyMigrationViaManagementApi(OPERATIONS_MANAGED_ASSETS_MIGRATION_PATH);
+  if (applied) {
+    await reloadPostgrestSchema();
+    return true;
+  }
+
+  return false;
+}
+
+export async function withOperationsManagedAssetsTable<T>(operation: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (!isMissingTableError(error, "operations_managed_assets")) throw error;
+      await ensureOperationsManagedAssetsTable();
+      await reloadPostgrestSchema();
+      if (attempt === 4) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 1200 * (attempt + 1)));
+    }
+  }
+
+  throw new Error("operations_managed_assets table is unavailable.");
 }
 
 export async function ensureSoftwareProviderBillingTables(): Promise<boolean> {

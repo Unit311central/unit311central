@@ -299,6 +299,8 @@ export function createOnwardAirAssetRegistry(): {
 
   const assets: ManagedAsset[] = seeds.map((seed, index) => ({
     id: `oa-asset-${index + 1}`,
+    business: "unit311",
+    wolfAssetType: null,
     assetTag: seed.assetTag,
     category: seed.category,
     location: seed.location,

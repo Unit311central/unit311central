@@ -1,10 +1,16 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { Search, X } from "lucide-react";
 
 import {
+  ASSET_BUSINESS_LABELS,
   ASSET_STATUS_OPTIONS,
   CONTROL_SOURCE_OPTIONS,
+  WOLF_ASSET_TYPE_LABELS,
+  applyDefaultAssetOwnership,
+  businessLabelFromValue,
+  businessValueFromLabel,
   createBlankAsset,
   FIRMWARE_VERSION_OPTIONS,
   formatAssetDate,
@@ -14,13 +20,17 @@ import {
   isSoftwareAsset,
   RTK_CALIBRATION_OPTIONS,
   assetStatusClass,
+  stripWolfClassificationForUnit311,
+  wolfTypeLabelFromValue,
+  wolfTypeValueFromLabel,
+  type AssetBusinessOwnership,
   type ManagedAsset,
+  type WolfAssetType,
 } from "@/lib/asset-management-data";
 import type { ManagedClient } from "@/lib/client-management-data";
 import { getOwnerUserIdForRegion, type ManagedUser } from "@/lib/user-management-data";
 import { cn } from "@/lib/utils";
 import ResponsiveMasterDetail, { useMobileDetailPanel } from "@/components/ui/ResponsiveMasterDetail";
-import { Search } from "lucide-react";
 import { isBrowserGreenDesertSurface } from "@/lib/greendesert-surface";
 
 type AssetManagementWorkspaceProps = {
@@ -34,6 +44,15 @@ type AssetManagementWorkspaceProps = {
   onAssetsChange: (assets: ManagedAsset[]) => void;
   onCategoriesChange?: (categories: string[]) => void;
   onLocationsChange?: (locations: string[]) => void;
+  /** Persist a created/updated asset (e.g. Unit311 DB upsert). */
+  onAssetPersist?: (asset: ManagedAsset) => void | Promise<void>;
+};
+
+type AddAssetFormState = {
+  business: AssetBusinessOwnership;
+  wolfAssetType: WolfAssetType | "";
+  category: string;
+  location: string;
 };
 
 function FieldLabel({ children }: { children: React.ReactNode }) {
@@ -48,6 +67,43 @@ function inputClassName() {
   return "mt-1.5 w-full rounded-xl border border-white/10 bg-[#0b1524] px-3 py-2 text-sm text-white outline-none transition-colors focus:border-sky-400/50";
 }
 
+function ownershipBadge(asset: ManagedAsset) {
+  const normalized = applyDefaultAssetOwnership(asset);
+  if (normalized.business !== "wolf") return "Unit311";
+  if (normalized.wolfAssetType === "client") return "WOLF · Client";
+  if (normalized.wolfAssetType === "internal") return "WOLF · Internal";
+  return "WOLF";
+}
+
+function AddAssetModal({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm sm:p-8">
+      <div className="w-full max-w-2xl rounded-2xl border border-white/15 bg-[#0b1524] p-5 shadow-[0_24px_80px_rgba(0,0,0,0.55)]">
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <h3 className="text-lg font-semibold text-white">{title}</h3>
+          <button
+            type="button"
+            className="rounded-lg border border-white/10 p-1.5 text-white/50 hover:bg-white/5 hover:text-white"
+            onClick={onClose}
+            aria-label="Close"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 export default function AssetManagementWorkspace({
   assets,
   categories,
@@ -57,6 +113,7 @@ export default function AssetManagementWorkspace({
   selectedAssetId,
   onSelectAsset,
   onAssetsChange,
+  onAssetPersist,
 }: AssetManagementWorkspaceProps) {
   const { showDetail, openDetail, closeDetail } = useMobileDetailPanel();
   const [assetSearchQuery, setAssetSearchQuery] = useState("");
@@ -64,25 +121,25 @@ export default function AssetManagementWorkspace({
   const [locationFilter, setLocationFilter] = useState<string>("All");
   const isGreenDesert =
     typeof window !== "undefined" && isBrowserGreenDesertSurface();
-  const [addCategory, setAddCategory] = useState(
-    isGreenDesert ? "Equipment" : categories[0] ?? "Aircraft",
-  );
-  const [addLocation, setAddLocation] = useState(isGreenDesert ? "" : locations[0] ?? "Oxford");
+  const [addForm, setAddForm] = useState<AddAssetFormState | null>(null);
+  const [addFormError, setAddFormError] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  const selectedAsset = useMemo(
-    () => assets.find((asset) => asset.id === selectedAssetId) ?? assets[0],
-    [assets, selectedAssetId],
-  );
+  const selectedAsset = useMemo(() => {
+    const found = assets.find((asset) => asset.id === selectedAssetId) ?? assets[0];
+    return found ? applyDefaultAssetOwnership(found) : undefined;
+  }, [assets, selectedAssetId]);
 
   const filteredAssets = useMemo(() => {
     const query = assetSearchQuery.trim().toLowerCase();
     return assets.filter((asset) => {
-      const categoryMatch = categoryFilter === "All" || asset.category === categoryFilter;
-      const locationMatch = locationFilter === "All" || asset.location === locationFilter;
+      const normalized = applyDefaultAssetOwnership(asset);
+      const categoryMatch = categoryFilter === "All" || normalized.category === categoryFilter;
+      const locationMatch = locationFilter === "All" || normalized.location === locationFilter;
       if (!categoryMatch || !locationMatch) return false;
       if (!query) return true;
       const haystack =
-        `${asset.assetTag} ${asset.category} ${asset.location} ${asset.model} ${asset.serialNumber} ${asset.notes}`.toLowerCase();
+        `${normalized.assetTag} ${normalized.category} ${normalized.location} ${normalized.model} ${normalized.serialNumber} ${normalized.notes} ${ownershipBadge(normalized)}`.toLowerCase();
       return haystack.includes(query);
     });
   }, [assets, assetSearchQuery, categoryFilter, locationFilter]);
@@ -92,32 +149,74 @@ export default function AssetManagementWorkspace({
     [selectedAsset],
   );
 
-  function updateAsset(updated: ManagedAsset) {
-    onAssetsChange(assets.map((asset) => (asset.id === updated.id ? updated : asset)));
+  async function persistAsset(asset: ManagedAsset) {
+    if (!onAssetPersist) return;
+    await onAssetPersist(stripWolfClassificationForUnit311(applyDefaultAssetOwnership(asset)));
   }
 
-  function handleAddAsset() {
-    const next = createBlankAsset(
-      categories,
-      locations,
-      addCategory,
-      addLocation || (isGreenDesert ? "" : undefined),
-    );
-    if (isGreenDesert) {
-      next.assetTag = "";
-      next.model = "";
-      next.serialNumber = "";
-      next.notes = "";
-      next.location = addLocation;
+  function updateAsset(updated: ManagedAsset, options?: { persist?: boolean }) {
+    const normalized = stripWolfClassificationForUnit311(applyDefaultAssetOwnership(updated));
+    onAssetsChange(assets.map((asset) => (asset.id === normalized.id ? normalized : asset)));
+    if (options?.persist !== false) {
+      void persistAsset(normalized);
     }
-    onAssetsChange([next, ...assets]);
-    onSelectAsset(next.id);
-    openDetail();
+  }
+
+  function openAddAssetModal() {
+    setAddFormError("");
+    setAddForm({
+      business: "unit311",
+      wolfAssetType: "",
+      category: isGreenDesert ? "Equipment" : categories[0] ?? "Aircraft",
+      location: isGreenDesert ? "" : locations[0] ?? "Oxford",
+    });
+  }
+
+  async function submitAddAsset() {
+    if (!addForm) return;
+    if (addForm.business === "wolf" && !addForm.wolfAssetType) {
+      setAddFormError("Select a WOLF Asset Type (Internal or Client).");
+      return;
+    }
+    setSaving(true);
+    setAddFormError("");
+    try {
+      const next = createBlankAsset(
+        categories,
+        locations,
+        addForm.category,
+        addForm.location || (isGreenDesert ? "" : undefined),
+      );
+      next.business = addForm.business;
+      next.wolfAssetType = addForm.business === "wolf" ? addForm.wolfAssetType || null : null;
+      if (isGreenDesert) {
+        next.assetTag = "";
+        next.model = "";
+        next.serialNumber = "";
+        next.notes = "";
+        next.location = addForm.location;
+      }
+      const normalized = stripWolfClassificationForUnit311(applyDefaultAssetOwnership(next));
+      onAssetsChange([normalized, ...assets]);
+      onSelectAsset(normalized.id);
+      openDetail();
+      await persistAsset(normalized);
+      setAddForm(null);
+    } catch (error) {
+      setAddFormError(error instanceof Error ? error.message : "Failed to create asset.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   function patchSelected(patch: Partial<ManagedAsset>) {
     if (!selectedAsset) return;
-    const next = { ...selectedAsset, ...patch };
+    let next: ManagedAsset = { ...selectedAsset, ...patch };
+    if (patch.business === "unit311" || (patch.business === undefined && next.business === "unit311")) {
+      if (patch.business === "unit311") {
+        next.wolfAssetType = null;
+      }
+    }
     if (patch.location && patch.location !== selectedAsset.location) {
       next.assignedToUserId = getOwnerUserIdForRegion(patch.location);
     }
@@ -130,6 +229,7 @@ export default function AssetManagementWorkspace({
           ? "Active Licence"
           : selectedAsset.operationalStatus);
     }
+    next = stripWolfClassificationForUnit311(applyDefaultAssetOwnership(next));
     updateAsset(next);
   }
 
@@ -191,33 +291,9 @@ export default function AssetManagementWorkspace({
             ))}
           </select>
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <select
-              className={cn(inputClassName(), "mt-0 w-auto min-w-[120px] py-1.5 text-xs")}
-              value={addCategory}
-              onChange={(event) => setAddCategory(event.target.value)}
-              aria-label="New asset category"
-            >
-              {categories.map((category) => (
-                <option key={category} value={category}>
-                  {category}
-                </option>
-              ))}
-            </select>
-            <select
-              className={cn(inputClassName(), "mt-0 w-auto min-w-[120px] py-1.5 text-xs")}
-              value={addLocation}
-              onChange={(event) => setAddLocation(event.target.value)}
-              aria-label="New asset location"
-            >
-              {locations.map((location) => (
-                <option key={location} value={location}>
-                  {location}
-                </option>
-              ))}
-            </select>
             <button
               type="button"
-              onClick={handleAddAsset}
+              onClick={openAddAssetModal}
               className="inline-flex h-[34px] items-center rounded-xl border border-sky-500/40 bg-sky-500/15 px-3 text-xs font-semibold text-sky-300 transition-colors hover:border-sky-400/60 hover:bg-sky-500/25"
             >
               Add Asset
@@ -252,18 +328,19 @@ export default function AssetManagementWorkspace({
               </li>
             ) : (
               filteredAssets.map((asset) => {
-                const selected = asset.id === selectedAsset?.id;
+                const normalized = applyDefaultAssetOwnership(asset);
+                const selected = normalized.id === selectedAsset?.id;
                 const clientName =
-                  clients.find((client) => client.id === asset.assignedClientId)?.companyName ??
+                  clients.find((client) => client.id === normalized.assignedClientId)?.companyName ??
                   "Unassigned";
-                const assignedTo = ownerLabel(asset.assignedToUserId);
+                const assignedTo = ownerLabel(normalized.assignedToUserId);
 
                 return (
-                  <li key={asset.id}>
+                  <li key={normalized.id}>
                     <button
                       type="button"
                       onClick={() => {
-                        onSelectAsset(asset.id);
+                        onSelectAsset(normalized.id);
                         openDetail();
                       }}
                       className={cn(
@@ -275,22 +352,23 @@ export default function AssetManagementWorkspace({
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div>
-                          <p className="font-mono text-sm font-semibold text-white">{asset.assetTag}</p>
+                          <p className="font-mono text-sm font-semibold text-white">{normalized.assetTag}</p>
                           <p className="mt-1 text-xs text-white/45">
-                            {asset.category} · {asset.location}
+                            {normalized.category} · {normalized.location}
                           </p>
                           <p className="mt-0.5 text-[11px] text-white/35">
-                            {asset.model} · {clientName}
+                            {normalized.model} · {clientName}
                           </p>
                           <p className="mt-0.5 text-[11px] text-white/35">Assigned to {assignedTo}</p>
+                          <p className="mt-0.5 text-[11px] text-sky-300/70">{ownershipBadge(normalized)}</p>
                         </div>
                         <span
                           className={cn(
                             "rounded-full border px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.12em]",
-                            assetStatusClass(asset.operationalStatus),
+                            assetStatusClass(normalized.operationalStatus),
                           )}
                         >
-                          {asset.operationalStatus}
+                          {normalized.operationalStatus}
                         </span>
                       </div>
                     </button>
@@ -315,6 +393,7 @@ export default function AssetManagementWorkspace({
                 <p className="mt-1 text-sm text-white/50">
                   Purchased {formatAssetDate(selectedAsset.purchaseDate)} · {selectedAsset.location}
                 </p>
+                <p className="mt-1 text-xs text-sky-300/80">{ownershipBadge(selectedAsset)}</p>
               </div>
               <span
                 className={cn(
@@ -327,6 +406,45 @@ export default function AssetManagementWorkspace({
             </div>
 
             <div className="mt-6 grid gap-4 sm:grid-cols-2">
+              <div>
+                <FieldLabel>Business</FieldLabel>
+                <select
+                  className={inputClassName()}
+                  value={businessLabelFromValue(selectedAsset.business ?? "unit311")}
+                  onChange={(event) => {
+                    const business = businessValueFromLabel(event.target.value);
+                    patchSelected({
+                      business,
+                      wolfAssetType: business === "unit311" ? null : selectedAsset.wolfAssetType,
+                    });
+                  }}
+                >
+                  {ASSET_BUSINESS_LABELS.map((label) => (
+                    <option key={label} value={label}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {(selectedAsset.business ?? "unit311") === "wolf" ? (
+                <div>
+                  <FieldLabel>WOLF Asset Type</FieldLabel>
+                  <select
+                    className={inputClassName()}
+                    value={wolfTypeLabelFromValue(selectedAsset.wolfAssetType)}
+                    onChange={(event) =>
+                      patchSelected({ wolfAssetType: wolfTypeValueFromLabel(event.target.value) })
+                    }
+                  >
+                    <option value="">Select type…</option>
+                    {WOLF_ASSET_TYPE_LABELS.map((label) => (
+                      <option key={label} value={label}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
               <div>
                 <FieldLabel>Asset Tag</FieldLabel>
                 <input
@@ -588,6 +706,115 @@ export default function AssetManagementWorkspace({
         ) : null
         }
       />
+
+      {addForm ? (
+        <AddAssetModal title="Add Asset" onClose={() => setAddForm(null)}>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <FieldLabel>Business</FieldLabel>
+              <select
+                className={inputClassName()}
+                value={businessLabelFromValue(addForm.business)}
+                onChange={(event) => {
+                  const business = businessValueFromLabel(event.target.value);
+                  setAddForm({
+                    ...addForm,
+                    business,
+                    wolfAssetType: business === "unit311" ? "" : addForm.wolfAssetType,
+                  });
+                  setAddFormError("");
+                }}
+                aria-label="Business"
+              >
+                {ASSET_BUSINESS_LABELS.map((label) => (
+                  <option key={label} value={label}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {addForm.business === "wolf" ? (
+              <div>
+                <FieldLabel>WOLF Asset Type</FieldLabel>
+                <select
+                  className={inputClassName()}
+                  value={
+                    addForm.wolfAssetType
+                      ? wolfTypeLabelFromValue(addForm.wolfAssetType)
+                      : ""
+                  }
+                  onChange={(event) => {
+                    setAddForm({
+                      ...addForm,
+                      wolfAssetType: wolfTypeValueFromLabel(event.target.value) ?? "",
+                    });
+                    setAddFormError("");
+                  }}
+                  aria-label="WOLF Asset Type"
+                >
+                  <option value="">Select type…</option>
+                  {WOLF_ASSET_TYPE_LABELS.map((label) => (
+                    <option key={label} value={label}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+            <div>
+              <FieldLabel>Category</FieldLabel>
+              <select
+                className={inputClassName()}
+                value={addForm.category}
+                onChange={(event) => setAddForm({ ...addForm, category: event.target.value })}
+                aria-label="New asset category"
+              >
+                {categories.map((category) => (
+                  <option key={category} value={category}>
+                    {category}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <FieldLabel>Location</FieldLabel>
+              <select
+                className={inputClassName()}
+                value={addForm.location}
+                onChange={(event) => setAddForm({ ...addForm, location: event.target.value })}
+                aria-label="New asset location"
+              >
+                {locations.map((location) => (
+                  <option key={location} value={location}>
+                    {location}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          {addFormError ? (
+            <p className="mt-3 text-sm text-amber-200">{addFormError}</p>
+          ) : null}
+          <div className="mt-5 flex justify-end gap-2">
+            <button
+              type="button"
+              className="rounded-xl border border-white/15 px-3 py-2 text-xs font-semibold text-white/70 hover:bg-white/5"
+              onClick={() => setAddForm(null)}
+              disabled={saving}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="rounded-xl border border-sky-500/40 bg-sky-500/15 px-3 py-2 text-xs font-semibold text-sky-300 hover:bg-sky-500/25 disabled:opacity-50"
+              onClick={() => void submitAddAsset()}
+              disabled={saving}
+            >
+              {saving ? "Creating…" : "Create Asset"}
+            </button>
+          </div>
+        </AddAssetModal>
+      ) : null}
     </div>
   );
 }

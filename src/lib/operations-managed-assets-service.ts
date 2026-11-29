@@ -1,0 +1,112 @@
+import type { ManagedAsset } from "@/lib/asset-management-data";
+import {
+  applyDefaultAssetOwnership,
+  stripWolfClassificationForUnit311,
+} from "@/lib/asset-management-data";
+import {
+  ensureOperationsManagedAssetsTable,
+  withOperationsManagedAssetsTable,
+} from "@/lib/internal-db-migrations";
+import { isSupabaseConfigured } from "@/lib/supabase/server";
+import { createTenancyServerClient } from "@/lib/supabase/tenancy-server";
+import { requireCurrentWorkspace } from "@/lib/workspace-context";
+
+type WorkspaceScope = { workspaceId?: string | null };
+
+function requireSupabase() {
+  if (!isSupabaseConfigured()) {
+    throw new Error("Supabase is not configured.");
+  }
+  return createTenancyServerClient();
+}
+
+async function resolveWorkspaceId(scope?: WorkspaceScope) {
+  const explicit = scope?.workspaceId?.trim();
+  if (explicit) return explicit;
+  const workspace = await requireCurrentWorkspace();
+  return workspace.id;
+}
+
+function rowToAsset(row: Record<string, unknown>): ManagedAsset {
+  const payload = (row.payload ?? {}) as Partial<ManagedAsset>;
+  const merged = {
+    ...payload,
+    id: String(row.asset_id ?? payload.id ?? ""),
+    assetTag: String(payload.assetTag ?? ""),
+    category: String(payload.category ?? ""),
+    location: String(payload.location ?? ""),
+    model: String(payload.model ?? ""),
+    serialNumber: String(payload.serialNumber ?? ""),
+    operationalStatus: (payload.operationalStatus ?? "Standby") as ManagedAsset["operationalStatus"],
+    purchaseDate: String(payload.purchaseDate ?? ""),
+    firmwareVersion: String(payload.firmwareVersion ?? ""),
+    drtk3BaseSerial: String(payload.drtk3BaseSerial ?? ""),
+    rtkCalibrationMode: (payload.rtkCalibrationMode ?? "Uncalibrated") as ManagedAsset["rtkCalibrationMode"],
+    insuranceExpiry: String(payload.insuranceExpiry ?? ""),
+    lastMaintenanceDate: String(payload.lastMaintenanceDate ?? ""),
+    nextMaintenanceDue: String(payload.nextMaintenanceDue ?? ""),
+    totalFlightHours: Number(payload.totalFlightHours ?? 0),
+    storageUsedGb: Number(payload.storageUsedGb ?? 0),
+    assignedClientId: payload.assignedClientId ?? null,
+    assignedToUserId: payload.assignedToUserId ?? null,
+    controlSource: (payload.controlSource ?? "RC") as ManagedAsset["controlSource"],
+    notes: String(payload.notes ?? ""),
+    telemetryDroneId: payload.telemetryDroneId,
+    business: row.business === "wolf" ? "wolf" : "unit311",
+    wolfAssetType:
+      row.business === "wolf" && typeof row.wolf_asset_type === "string"
+        ? (row.wolf_asset_type as "internal" | "client")
+        : null,
+  } as ManagedAsset;
+  return applyDefaultAssetOwnership(merged);
+}
+
+function assetToRow(asset: ManagedAsset, workspaceId: string) {
+  const normalized = stripWolfClassificationForUnit311(applyDefaultAssetOwnership(asset));
+  const { business, wolfAssetType, id, ...rest } = normalized;
+  return {
+    workspace_id: workspaceId,
+    asset_id: id,
+    business,
+    wolf_asset_type: business === "wolf" ? wolfAssetType : null,
+    payload: rest,
+    updated_at: new Date().toISOString(),
+  };
+}
+
+export async function listOperationsManagedAssets(scope?: WorkspaceScope): Promise<ManagedAsset[]> {
+  return withOperationsManagedAssetsTable(async () => {
+    const supabase = requireSupabase();
+    const workspaceId = await resolveWorkspaceId(scope);
+    const { data, error } = await supabase
+      .from("operations_managed_assets")
+      .select("*")
+      .eq("workspace_id", workspaceId)
+      .order("updated_at", { ascending: false });
+    if (error) throw error;
+    return (data ?? []).map((row) => rowToAsset(row as Record<string, unknown>));
+  });
+}
+
+export async function upsertOperationsManagedAsset(
+  asset: ManagedAsset,
+  scope?: WorkspaceScope,
+): Promise<ManagedAsset> {
+  await ensureOperationsManagedAssetsTable();
+  const supabase = requireSupabase();
+  const workspaceId = await resolveWorkspaceId(scope);
+  const row = assetToRow(asset, workspaceId);
+
+  if (row.business === "wolf" && !row.wolf_asset_type) {
+    throw new Error("WOLF assets require a WOLF Asset Type (Internal or Client).");
+  }
+
+  const { data, error } = await supabase
+    .from("operations_managed_assets")
+    .upsert(row, { onConflict: "workspace_id,asset_id" })
+    .select("*")
+    .single();
+
+  if (error) throw error;
+  return rowToAsset(data as Record<string, unknown>);
+}
