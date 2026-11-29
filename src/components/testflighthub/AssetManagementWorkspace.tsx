@@ -410,6 +410,7 @@ export default function AssetManagementWorkspace({
                 <FieldLabel>Business</FieldLabel>
                 <select
                   className={inputClassName()}
+                  aria-label="Business"
                   value={businessLabelFromValue(selectedAsset.business ?? "unit311")}
                   onChange={(event) => {
                     const business = businessValueFromLabel(event.target.value);
@@ -431,6 +432,7 @@ export default function AssetManagementWorkspace({
                   <FieldLabel>WOLF Asset Type</FieldLabel>
                   <select
                     className={inputClassName()}
+                    aria-label="WOLF Asset Type"
                     value={wolfTypeLabelFromValue(selectedAsset.wolfAssetType)}
                     onChange={(event) =>
                       patchSelected({ wolfAssetType: wolfTypeValueFromLabel(event.target.value) })
