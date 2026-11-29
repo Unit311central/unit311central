@@ -14,7 +14,9 @@ import {
   clientTypeBadgeLabel,
   clientTypeClass,
   createNewClientDraft,
+  assertWolfClientOperationalCapabilities,
   isClientType,
+  normalizeWolfOperationalCapabilities,
   isNewClientDraftId,
   NEW_CLIENT_DRAFT_ID,
   clientCitiesForCountry,
@@ -142,6 +144,7 @@ export default function ClientManagementClientDirectoryView({
   const [filterBusinessContext, setFilterBusinessContext] =
     useState<ClientDirectoryBusinessContext>("all");
   const [clientTypeError, setClientTypeError] = useState<string | null>(null);
+  const [wolfCapabilitiesError, setWolfCapabilitiesError] = useState<string | null>(null);
   const [isWolfSentinel, setIsWolfSentinel] = useState(false);
   const [detailClientId, setDetailClientId] = useState<string | null>(null);
   const [financeSummary, setFinanceSummary] = useState<ClientFinanceSummary | null>(null);
@@ -289,6 +292,7 @@ export default function ClientManagementClientDirectoryView({
     setNewClientDraft(null);
     setCompanyNameError(null);
     setClientTypeError(null);
+    setWolfCapabilitiesError(null);
     snapshottedIdRef.current = null;
     setSavedSnapshot(null);
     syncClientIdToUrl(null);
@@ -302,6 +306,7 @@ export default function ClientManagementClientDirectoryView({
     setNewClientDraft(draft);
     setCompanyNameError(null);
     setClientTypeError(null);
+    setWolfCapabilitiesError(null);
     setSaveMessage(null);
     setError(null);
     setSelectedClientId(NEW_CLIENT_DRAFT_ID);
@@ -486,6 +491,9 @@ export default function ClientManagementClientDirectoryView({
     if (!selectedClient) return;
     const next = { ...selectedClient, ...patch };
     if ("clientType" in patch) setClientTypeError(null);
+    if ("clientType" in patch || "wolfOperationalCapabilities" in patch) {
+      setWolfCapabilitiesError(null);
+    }
     if (isNewClientDraftId(next.id)) {
       setNewClientDraft(next);
       if ("companyName" in patch) setCompanyNameError(null);
@@ -535,6 +543,18 @@ export default function ClientManagementClientDirectoryView({
       return;
     }
     setClientTypeError(null);
+    try {
+      assertWolfClientOperationalCapabilities(
+        draft.clientType,
+        normalizeWolfOperationalCapabilities(draft.wolfOperationalCapabilities ?? []),
+      );
+      setWolfCapabilitiesError(null);
+    } catch (capError) {
+      setWolfCapabilitiesError(
+        capError instanceof Error ? capError.message : "Select at least one WOLF operational capability.",
+      );
+      return;
+    }
     if (createInFlightRef.current) return;
     createInFlightRef.current = true;
     setBusy(true);
@@ -588,6 +608,18 @@ export default function ClientManagementClientDirectoryView({
       return;
     }
     setClientTypeError(null);
+    try {
+      assertWolfClientOperationalCapabilities(
+        selectedClient.clientType,
+        normalizeWolfOperationalCapabilities(selectedClient.wolfOperationalCapabilities ?? []),
+      );
+      setWolfCapabilitiesError(null);
+    } catch (capError) {
+      setWolfCapabilitiesError(
+        capError instanceof Error ? capError.message : "Select at least one WOLF operational capability.",
+      );
+      return;
+    }
     await saveClient(selectedClient);
   }
 
@@ -972,6 +1004,7 @@ export default function ClientManagementClientDirectoryView({
                   busy={busy}
                   companyNameError={companyNameError}
                   clientTypeError={clientTypeError}
+                  wolfCapabilitiesError={wolfCapabilitiesError}
                   showClientType
                   recordCountryOptions={recordCountryOptions}
                   selectedCityOptions={selectedCityOptions}

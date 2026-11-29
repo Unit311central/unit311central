@@ -34,6 +34,9 @@ function sharedClientWriteFields(draft: ManagedClient) {
     primaryContactFirstName: draft.primaryContactFirstName,
     primaryContactSurname: draft.primaryContactSurname,
     ...(isClientType(draft.clientType) ? { clientType: draft.clientType } : {}),
+    ...(draft.clientType === "wolf"
+      ? { wolfOperationalCapabilities: draft.wolfOperationalCapabilities ?? [] }
+      : {}),
   };
 }
 

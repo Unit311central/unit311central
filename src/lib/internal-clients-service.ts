@@ -1,10 +1,12 @@
 import {
   assertClientAccountStatusTransition,
+  assertWolfClientOperationalCapabilities,
   createBlankClient,
   isClientAccountStatus,
   isClientType,
   mapInternalClient,
   normalizeClientAccountStatus,
+  normalizeWolfOperationalCapabilities,
   type ClientAccountStatus,
   type ManagedClient,
 } from "@/lib/client-management-data";
@@ -88,7 +90,7 @@ function sanitizeClientNotes(notes: string): string {
 }
 
 function buildClientPayload(input: Partial<ManagedClient>) {
-  const payload: Record<string, string | number | boolean | null> = {
+  const payload: Record<string, string | number | boolean | string[] | null> = {
     updated_at: new Date().toISOString(),
   };
 
@@ -112,6 +114,14 @@ function buildClientPayload(input: Partial<ManagedClient>) {
       throw new Error("Client type is required.");
     }
     payload.client_type = input.clientType;
+    if (input.clientType === "unit311central") {
+      payload.wolf_operational_capabilities = [];
+    }
+  }
+  if (input.wolfOperationalCapabilities !== undefined) {
+    payload.wolf_operational_capabilities = normalizeWolfOperationalCapabilities(
+      input.wolfOperationalCapabilities,
+    );
   }
   if (input.taxId !== undefined) payload.tax_id = input.taxId.trim();
   if (input.billingAddress !== undefined) payload.billing_address = input.billingAddress.trim();
@@ -193,6 +203,7 @@ export async function listInternalClients(
             "account_status",
             "contract_type",
             "client_type",
+            "wolf_operational_capabilities",
             "tax_id",
             "billing_address",
             "job_title",
@@ -348,6 +359,11 @@ export async function createInternalClient(
       if (input.clientType !== undefined && !isClientType(input.clientType)) {
         throw new Error("Client type is required.");
       }
+      const createClientType = isClientType(input.clientType) ? input.clientType : undefined;
+      const wolfCapabilities = normalizeWolfOperationalCapabilities(
+        input.wolfOperationalCapabilities ?? [],
+      );
+      assertWolfClientOperationalCapabilities(createClientType, wolfCapabilities);
       const { createLoungeToken } = await import("@/lib/support-lounge-service");
       const companySlug = companyName
         .toLowerCase()
@@ -371,6 +387,8 @@ export async function createInternalClient(
         account_status: "Client Created" satisfies ClientAccountStatus,
         contract_type: input.contractType ?? blank.contractType,
         ...(isClientType(input.clientType) ? { client_type: input.clientType } : {}),
+        wolf_operational_capabilities:
+          createClientType === "wolf" ? wolfCapabilities : ([] as string[]),
         tax_id: input.taxId?.trim() ?? blank.taxId,
         billing_address: input.billingAddress?.trim() ?? blank.billingAddress,
         // PRM-001: derived field — always start at 0; projects modules update later.
@@ -382,7 +400,7 @@ export async function createInternalClient(
         support_lounge_enabled: true,
       };
 
-      const attempts: Array<Record<string, string | number | boolean | null>> = [
+      const attempts: Array<Record<string, string | number | boolean | string[] | null>> = [
         {
           ...baseRow,
           job_title: input.jobTitle?.trim() ?? "",
@@ -458,6 +476,14 @@ export async function updateInternalClient(
     withInternalClientsTable(async () => {
       const supabase = requireClientsSupabase();
       const existing = await requireInternalClientInWorkspace(id, { workspaceId });
+      const nextClientType = isClientType(patch.clientType)
+        ? patch.clientType
+        : existing.clientType;
+      const nextCapabilities =
+        patch.wolfOperationalCapabilities !== undefined
+          ? normalizeWolfOperationalCapabilities(patch.wolfOperationalCapabilities)
+          : normalizeWolfOperationalCapabilities(existing.wolfOperationalCapabilities ?? []);
+      assertWolfClientOperationalCapabilities(nextClientType, nextCapabilities);
       if (patch.accountStatus !== undefined) {
         const from = normalizeClientAccountStatus(existing.accountStatus);
         const to = isClientAccountStatus(patch.accountStatus)

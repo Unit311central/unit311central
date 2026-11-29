@@ -18,6 +18,7 @@ import {
 } from "@/lib/client-management-data";
 import { isCrmLinkedClientNotes } from "@/lib/crm-lead-client-data";
 import { cn } from "@/lib/utils";
+import { WolfOperationalCapabilitiesField } from "@/components/testflighthub/client-directory/WolfOperationalCapabilitiesField";
 import { Loader2 } from "lucide-react";
 
 function FieldLabel({ children }: { children: React.ReactNode }) {
@@ -56,6 +57,7 @@ export type ClientRecordEditableFieldsProps = {
   /** Client Directory Add/Edit. Omitted for Sales opportunity inline create. */
   showClientType?: boolean;
   clientTypeError?: string | null;
+  wolfCapabilitiesError?: string | null;
   /** Finance block for saved clients in Client Directory (omit for inline opportunity create). */
   financeSection?: {
     basePath: string;
@@ -75,6 +77,7 @@ export function ClientRecordEditableFields({
   onPatch,
   showClientType = false,
   clientTypeError,
+  wolfCapabilitiesError,
   financeSection,
 }: ClientRecordEditableFieldsProps) {
   const selectedLocation = resolveClientLocation(client);
@@ -110,7 +113,13 @@ export function ClientRecordEditableFields({
             value={client.clientType ?? ""}
             onChange={(event) => {
               const value = event.target.value;
-              onPatch({ clientType: isClientType(value) ? value : undefined });
+              const nextType = isClientType(value) ? value : undefined;
+              onPatch({
+                clientType: nextType,
+                ...(nextType === "unit311central"
+                  ? { wolfOperationalCapabilities: [] }
+                  : {}),
+              });
             }}
             disabled={busy}
             required
@@ -127,6 +136,14 @@ export function ClientRecordEditableFields({
           </select>
           {clientTypeError ? <p className="mt-1.5 text-xs text-red-300">{clientTypeError}</p> : null}
         </div>
+      ) : null}
+      {showClientType && client.clientType === "wolf" ? (
+        <WolfOperationalCapabilitiesField
+          selected={client.wolfOperationalCapabilities ?? []}
+          busy={busy}
+          error={wolfCapabilitiesError}
+          onChange={(wolfOperationalCapabilities) => onPatch({ wolfOperationalCapabilities })}
+        />
       ) : null}
       <div>
         <FieldLabel>Industry</FieldLabel>

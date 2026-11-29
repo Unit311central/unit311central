@@ -37,6 +37,50 @@ export type ClientContractType =
 /** Persisted Client Directory classification. */
 export type ClientType = "unit311central" | "wolf";
 
+/** WOLF client operational capabilities (multi-select in Client Directory). */
+export const WOLF_OPERATIONAL_CAPABILITIES = ["drone", "fixed", "k9", "guard"] as const;
+export type WolfOperationalCapability = (typeof WOLF_OPERATIONAL_CAPABILITIES)[number];
+
+const WOLF_OPERATIONAL_CAPABILITY_LABELS: Record<WolfOperationalCapability, string> = {
+  drone: "Drone",
+  fixed: "Fixed",
+  k9: "K9",
+  guard: "Guard",
+};
+
+export function isWolfOperationalCapability(value: unknown): value is WolfOperationalCapability {
+  return (
+    typeof value === "string" &&
+    (WOLF_OPERATIONAL_CAPABILITIES as readonly string[]).includes(value)
+  );
+}
+
+export function normalizeWolfOperationalCapabilities(
+  values: unknown,
+): WolfOperationalCapability[] {
+  if (!Array.isArray(values)) return [];
+  const selected = new Set<WolfOperationalCapability>();
+  for (const item of values) {
+    if (isWolfOperationalCapability(item)) selected.add(item);
+  }
+  return WOLF_OPERATIONAL_CAPABILITIES.filter((capability) => selected.has(capability));
+}
+
+export function wolfOperationalCapabilityLabel(capability: WolfOperationalCapability): string {
+  return WOLF_OPERATIONAL_CAPABILITY_LABELS[capability];
+}
+
+export function assertWolfClientOperationalCapabilities(
+  clientType: ClientType | undefined,
+  capabilities: WolfOperationalCapability[] | undefined,
+): void {
+  if (clientType !== "wolf") return;
+  const normalized = normalizeWolfOperationalCapabilities(capabilities ?? []);
+  if (normalized.length === 0) {
+    throw new Error("Select at least one WOLF operational capability.");
+  }
+}
+
 export type ClientRegion =
   | "Catalonia, Spain"
   | "Porto, Portugal"
@@ -86,6 +130,8 @@ export type ManagedClient = {
    * the user chooses. Persisted rows are always unit311central or wolf.
    */
   clientType?: ClientType;
+  /** Enabled when clientType is wolf; empty for UNIT311 clients. */
+  wolfOperationalCapabilities?: WolfOperationalCapability[];
   taxId: string;
   billingAddress: string;
   jobTitle?: string;
@@ -633,6 +679,7 @@ type DbInternalClient = {
   account_status: string;
   contract_type: string;
   client_type?: string | null;
+  wolf_operational_capabilities?: string[] | null;
   tax_id: string;
   billing_address: string;
   job_title: string | null;
@@ -690,6 +737,9 @@ export function mapInternalClient(
     accountStatus: normalizeClientAccountStatus(row.account_status),
     contractType: row.contract_type as ClientContractType,
     clientType: isClientType(row.client_type) ? row.client_type : undefined,
+    wolfOperationalCapabilities: normalizeWolfOperationalCapabilities(
+      row.wolf_operational_capabilities ?? [],
+    ),
     taxId: row.tax_id,
     billingAddress: row.billing_address,
     jobTitle: row.job_title ?? undefined,
@@ -741,6 +791,8 @@ export function clientFieldsEqual(a: ManagedClient, b: ManagedClient) {
     a.accountStatus === b.accountStatus &&
     a.contractType === b.contractType &&
     (a.clientType ?? "") === (b.clientType ?? "") &&
+    JSON.stringify(normalizeWolfOperationalCapabilities(a.wolfOperationalCapabilities ?? [])) ===
+      JSON.stringify(normalizeWolfOperationalCapabilities(b.wolfOperationalCapabilities ?? [])) &&
     a.taxId === b.taxId &&
     a.billingAddress === b.billingAddress &&
     (a.companyAddress ?? "") === (b.companyAddress ?? "") &&
