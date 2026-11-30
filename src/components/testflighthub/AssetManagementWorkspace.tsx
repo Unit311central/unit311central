@@ -14,11 +14,14 @@ import {
   createBlankAsset,
   FIRMWARE_VERSION_OPTIONS,
   formatAssetDate,
+  buildSmartphoneAssetTag,
   getModelsForCategory,
   isAircraftAsset,
   isRtkAsset,
+  isSmartphoneAsset,
   isSoftwareAsset,
   normalizeAssetCategoryLabel,
+  SMARTPHONE_OPERATIONAL_STATUS_OPTIONS,
   RTK_CALIBRATION_OPTIONS,
   assetStatusClass,
   stripWolfClassificationForUnit311,
@@ -70,6 +73,10 @@ type AddAssetFormState = {
   controlSource: ManagedAsset["controlSource"];
   totalFlightHours: number;
   storageUsedGb: number;
+  imei: string;
+  purchaseCostUsd: string;
+  vendorPurchasedFrom: string;
+  vendorInvoiceNumber: string;
 };
 
 type ListEditorKind = "category" | "location";
@@ -315,6 +322,27 @@ export default function AssetManagementWorkspace({
     [addForm],
   );
 
+  const isSmartphoneAddForm = Boolean(addForm && isSmartphoneAsset({ category: addForm.category }));
+
+  const smartphoneAddAssetTag = useMemo(() => {
+    if (!addForm || !isSmartphoneAddForm) return "";
+    const clientId =
+      addForm.business === "wolf" && addForm.wolfAssetType === "client"
+        ? addForm.assignedClientId
+        : addForm.assignedClientId;
+    const clientName = clientId
+      ? (clients.find((client) => client.id === clientId)?.companyName ?? null)
+      : null;
+    return buildSmartphoneAssetTag({
+      business: addForm.business,
+      wolfAssetType:
+        addForm.business === "wolf" ? addForm.wolfAssetType || null : null,
+      clientName,
+      location: addForm.location,
+      existingAssets: assets,
+    });
+  }, [addForm, assets, clients, isSmartphoneAddForm]);
+
   async function persistAsset(asset: ManagedAsset) {
     if (!onAssetPersist) return;
     await onAssetPersist(stripWolfClassificationForUnit311(applyDefaultAssetOwnership(asset)));
@@ -418,6 +446,10 @@ export default function AssetManagementWorkspace({
       controlSource: blank.controlSource,
       totalFlightHours: 0,
       storageUsedGb: 0,
+      imei: "",
+      purchaseCostUsd: "",
+      vendorPurchasedFrom: "",
+      vendorInvoiceNumber: "",
     });
   }
 
@@ -431,6 +463,10 @@ export default function AssetManagementWorkspace({
       setAddFormError("Select a client name for this WOLF Client asset.");
       return;
     }
+    if (isSmartphoneAddForm && addForm.business === "wolf" && !addForm.wolfAssetType) {
+      setAddFormError("Select a WOLF Asset Type for this smartphone.");
+      return;
+    }
     setSaving(true);
     setAddFormError("");
     try {
@@ -442,7 +478,9 @@ export default function AssetManagementWorkspace({
       );
       next.business = addForm.business;
       next.wolfAssetType = addForm.business === "wolf" ? addForm.wolfAssetType || null : null;
-      next.assetTag = addForm.assetTag.trim() || next.assetTag;
+      next.assetTag = isSmartphoneAddForm
+        ? smartphoneAddAssetTag
+        : addForm.assetTag.trim() || next.assetTag;
       next.model = addForm.model;
       next.serialNumber = addForm.serialNumber;
       next.operationalStatus = addForm.operationalStatus;
@@ -453,11 +491,25 @@ export default function AssetManagementWorkspace({
         addForm.business === "wolf" && addForm.wolfAssetType === "client"
           ? addForm.assignedClientId
           : addForm.assignedClientId;
-      next.assignedToUserId = addForm.assignedToUserId;
+      next.assignedToUserId = isSmartphoneAddForm ? null : addForm.assignedToUserId;
       next.firmwareVersion = addForm.firmwareVersion;
       next.insuranceExpiry = addForm.insuranceExpiry;
-      next.lastMaintenanceDate = addForm.lastMaintenanceDate;
-      next.nextMaintenanceDue = addForm.nextMaintenanceDue;
+      next.lastMaintenanceDate = isSmartphoneAddForm ? "" : addForm.lastMaintenanceDate;
+      next.nextMaintenanceDue = isSmartphoneAddForm ? "" : addForm.nextMaintenanceDue;
+      if (isSmartphoneAddForm) {
+        next.imei = addForm.imei.trim();
+        next.purchaseCostUsd =
+          addForm.purchaseCostUsd.trim() === ""
+            ? null
+            : Number(addForm.purchaseCostUsd);
+        next.vendorPurchasedFrom = addForm.vendorPurchasedFrom.trim();
+        next.vendorInvoiceNumber = addForm.vendorInvoiceNumber.trim();
+        next.notes = "";
+        next.assignedClientId =
+          addForm.business === "wolf" && addForm.wolfAssetType === "client"
+            ? addForm.assignedClientId
+            : null;
+      }
       next.controlSource = addForm.controlSource;
       next.totalFlightHours = addForm.totalFlightHours;
       next.storageUsedGb = addForm.storageUsedGb;
@@ -1134,10 +1186,20 @@ export default function AssetManagementWorkspace({
               options={displayCategories}
               onChange={(category) => {
                 const models = getModelsForCategory(category);
+                const smartphone = isSmartphoneAsset({ category });
                 setAddForm({
                   ...addForm,
                   category,
                   model: models.includes(addForm.model) ? addForm.model : models[0] ?? "",
+                  operationalStatus: smartphone
+                    ? "Purchased, Not Received"
+                    : addForm.operationalStatus,
+                  firmwareVersion: smartphone ? "" : addForm.firmwareVersion,
+                  assignedToUserId: smartphone ? null : addForm.assignedToUserId,
+                  imei: smartphone ? addForm.imei : "",
+                  purchaseCostUsd: smartphone ? addForm.purchaseCostUsd : "",
+                  vendorPurchasedFrom: smartphone ? addForm.vendorPurchasedFrom : "",
+                  vendorInvoiceNumber: smartphone ? addForm.vendorInvoiceNumber : "",
                 });
               }}
               onAdd={(name) => {
@@ -1215,29 +1277,53 @@ export default function AssetManagementWorkspace({
             <div>
               <FieldLabel>Asset Tag</FieldLabel>
               <input
-                className={inputClassName()}
-                value={addForm.assetTag}
+                className={cn(inputClassName(), isSmartphoneAddForm && "text-white/70")}
+                value={isSmartphoneAddForm ? smartphoneAddAssetTag : addForm.assetTag}
                 onChange={(event) => setAddForm({ ...addForm, assetTag: event.target.value })}
+                readOnly={isSmartphoneAddForm}
                 aria-label="Asset Tag"
               />
+              {isSmartphoneAddForm ? (
+                <p className="mt-1 text-[10px] text-white/40">
+                  Auto-generated from business, WOLF type, client, and location.
+                </p>
+              ) : null}
             </div>
             <div>
               <FieldLabel>Model</FieldLabel>
-              <select
-                className={inputClassName()}
-                value={addForm.model}
-                onChange={(event) => setAddForm({ ...addForm, model: event.target.value })}
-                aria-label="Model"
-              >
-                {addModelOptions.map((option) => (
-                  <option key={option} value={option}>
-                    {option}
-                  </option>
-                ))}
-                {!addModelOptions.includes(addForm.model) && addForm.model ? (
-                  <option value={addForm.model}>{addForm.model}</option>
-                ) : null}
-              </select>
+              {isSmartphoneAddForm ? (
+                <>
+                  <input
+                    className={inputClassName()}
+                    list="smartphone-model-suggestions"
+                    value={addForm.model}
+                    onChange={(event) => setAddForm({ ...addForm, model: event.target.value })}
+                    aria-label="Model"
+                    placeholder="Type or pick a model…"
+                  />
+                  <datalist id="smartphone-model-suggestions">
+                    {addModelOptions.map((option) => (
+                      <option key={option} value={option} />
+                    ))}
+                  </datalist>
+                </>
+              ) : (
+                <select
+                  className={inputClassName()}
+                  value={addForm.model}
+                  onChange={(event) => setAddForm({ ...addForm, model: event.target.value })}
+                  aria-label="Model"
+                >
+                  {addModelOptions.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                  {!addModelOptions.includes(addForm.model) && addForm.model ? (
+                    <option value={addForm.model}>{addForm.model}</option>
+                  ) : null}
+                </select>
+              )}
             </div>
             <div>
               <FieldLabel>Serial Number</FieldLabel>
@@ -1248,6 +1334,19 @@ export default function AssetManagementWorkspace({
                 aria-label="Serial Number"
               />
             </div>
+            {isSmartphoneAddForm ? (
+              <div>
+                <FieldLabel>IMEI Number</FieldLabel>
+                <input
+                  className={inputClassName()}
+                  value={addForm.imei}
+                  onChange={(event) => setAddForm({ ...addForm, imei: event.target.value })}
+                  aria-label="IMEI Number"
+                  inputMode="numeric"
+                  placeholder="15-digit IMEI"
+                />
+              </div>
+            ) : null}
             <div>
               <FieldLabel>Operational Status</FieldLabel>
               <select
@@ -1261,7 +1360,10 @@ export default function AssetManagementWorkspace({
                 }
                 aria-label="Operational Status"
               >
-                {ASSET_STATUS_OPTIONS.map((option) => (
+                {(isSmartphoneAddForm
+                  ? SMARTPHONE_OPERATIONAL_STATUS_OPTIONS
+                  : ASSET_STATUS_OPTIONS
+                ).map((option) => (
                   <option key={option} value={option}>
                     {option}
                   </option>
@@ -1278,40 +1380,93 @@ export default function AssetManagementWorkspace({
                 aria-label="Purchase Date"
               />
             </div>
+            {isSmartphoneAddForm ? (
+              <>
+                <div>
+                  <FieldLabel>Purchase Cost (USD)</FieldLabel>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    className={inputClassName()}
+                    value={addForm.purchaseCostUsd}
+                    onChange={(event) =>
+                      setAddForm({ ...addForm, purchaseCostUsd: event.target.value })
+                    }
+                    aria-label="Purchase Cost (USD)"
+                  />
+                </div>
+                <div>
+                  <FieldLabel>Vendor Purchased From</FieldLabel>
+                  <input
+                    className={inputClassName()}
+                    value={addForm.vendorPurchasedFrom}
+                    onChange={(event) =>
+                      setAddForm({ ...addForm, vendorPurchasedFrom: event.target.value })
+                    }
+                    aria-label="Vendor Purchased From"
+                  />
+                </div>
+                <div>
+                  <FieldLabel>Vendor Invoice Number</FieldLabel>
+                  <input
+                    className={inputClassName()}
+                    value={addForm.vendorInvoiceNumber}
+                    onChange={(event) =>
+                      setAddForm({ ...addForm, vendorInvoiceNumber: event.target.value })
+                    }
+                    aria-label="Vendor Invoice Number"
+                  />
+                </div>
+              </>
+            ) : null}
             <div>
-              <FieldLabel>Firmware Version</FieldLabel>
-              <select
-                className={inputClassName()}
-                value={addForm.firmwareVersion}
-                onChange={(event) => setAddForm({ ...addForm, firmwareVersion: event.target.value })}
-                aria-label="Firmware Version"
-              >
-                {FIRMWARE_VERSION_OPTIONS.map((option) => (
-                  <option key={option} value={option}>
-                    {option}
-                  </option>
-                ))}
-              </select>
+              <FieldLabel>{isSmartphoneAddForm ? "Android Version" : "Firmware Version"}</FieldLabel>
+              {isSmartphoneAddForm ? (
+                <input
+                  className={inputClassName()}
+                  value={addForm.firmwareVersion}
+                  onChange={(event) => setAddForm({ ...addForm, firmwareVersion: event.target.value })}
+                  aria-label="Android Version"
+                  placeholder="e.g. Android 14"
+                />
+              ) : (
+                <select
+                  className={inputClassName()}
+                  value={addForm.firmwareVersion}
+                  onChange={(event) => setAddForm({ ...addForm, firmwareVersion: event.target.value })}
+                  aria-label="Firmware Version"
+                >
+                  {FIRMWARE_VERSION_OPTIONS.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
-            <div>
-              <FieldLabel>Assigned To</FieldLabel>
-              <select
-                className={inputClassName()}
-                value={addForm.assignedToUserId ?? ""}
-                onChange={(event) =>
-                  setAddForm({ ...addForm, assignedToUserId: event.target.value || null })
-                }
-                aria-label="Assigned To"
-              >
-                <option value="">Unassigned</option>
-                {userOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            {addForm.business !== "wolf" || addForm.wolfAssetType !== "client" ? (
+            {!isSmartphoneAddForm ? (
+              <div>
+                <FieldLabel>Assigned To</FieldLabel>
+                <select
+                  className={inputClassName()}
+                  value={addForm.assignedToUserId ?? ""}
+                  onChange={(event) =>
+                    setAddForm({ ...addForm, assignedToUserId: event.target.value || null })
+                  }
+                  aria-label="Assigned To"
+                >
+                  <option value="">Unassigned</option>
+                  {userOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+            {!isSmartphoneAddForm &&
+            (addForm.business !== "wolf" || addForm.wolfAssetType !== "client") ? (
               <div>
                 <FieldLabel>Assigned Client</FieldLabel>
                 <select
@@ -1332,39 +1487,45 @@ export default function AssetManagementWorkspace({
               </div>
             ) : null}
             <div>
-              <FieldLabel>Insurance Expiry</FieldLabel>
+              <FieldLabel>
+                {isSmartphoneAddForm ? "Warranty Expiry Date" : "Insurance Expiry"}
+              </FieldLabel>
               <input
                 type="date"
                 className={inputClassName()}
                 value={addForm.insuranceExpiry}
                 onChange={(event) => setAddForm({ ...addForm, insuranceExpiry: event.target.value })}
-                aria-label="Insurance Expiry"
+                aria-label={isSmartphoneAddForm ? "Warranty Expiry Date" : "Insurance Expiry"}
               />
             </div>
-            <div>
-              <FieldLabel>Last Maintenance</FieldLabel>
-              <input
-                type="date"
-                className={inputClassName()}
-                value={addForm.lastMaintenanceDate}
-                onChange={(event) =>
-                  setAddForm({ ...addForm, lastMaintenanceDate: event.target.value })
-                }
-                aria-label="Last Maintenance"
-              />
-            </div>
-            <div>
-              <FieldLabel>Next Maintenance Due</FieldLabel>
-              <input
-                type="date"
-                className={inputClassName()}
-                value={addForm.nextMaintenanceDue}
-                onChange={(event) =>
-                  setAddForm({ ...addForm, nextMaintenanceDue: event.target.value })
-                }
-                aria-label="Next Maintenance Due"
-              />
-            </div>
+            {!isSmartphoneAddForm ? (
+              <>
+                <div>
+                  <FieldLabel>Last Maintenance</FieldLabel>
+                  <input
+                    type="date"
+                    className={inputClassName()}
+                    value={addForm.lastMaintenanceDate}
+                    onChange={(event) =>
+                      setAddForm({ ...addForm, lastMaintenanceDate: event.target.value })
+                    }
+                    aria-label="Last Maintenance"
+                  />
+                </div>
+                <div>
+                  <FieldLabel>Next Maintenance Due</FieldLabel>
+                  <input
+                    type="date"
+                    className={inputClassName()}
+                    value={addForm.nextMaintenanceDue}
+                    onChange={(event) =>
+                      setAddForm({ ...addForm, nextMaintenanceDue: event.target.value })
+                    }
+                    aria-label="Next Maintenance Due"
+                  />
+                </div>
+              </>
+            ) : null}
             {showDroneFields ? (
               <>
                 <div>
@@ -1432,16 +1593,18 @@ export default function AssetManagementWorkspace({
                 placeholder="Purpose, configuration, or deployment notes…"
               />
             </div>
-            <div className="sm:col-span-2">
-              <FieldLabel>Notes</FieldLabel>
-              <textarea
-                rows={2}
-                className={cn(inputClassName(), "resize-y")}
-                value={addForm.notes}
-                onChange={(event) => setAddForm({ ...addForm, notes: event.target.value })}
-                aria-label="Notes"
-              />
-            </div>
+            {!isSmartphoneAddForm ? (
+              <div className="sm:col-span-2">
+                <FieldLabel>Notes</FieldLabel>
+                <textarea
+                  rows={2}
+                  className={cn(inputClassName(), "resize-y")}
+                  value={addForm.notes}
+                  onChange={(event) => setAddForm({ ...addForm, notes: event.target.value })}
+                  aria-label="Notes"
+                />
+              </div>
+            ) : null}
           </div>
           {addFormError ? (
             <p className="mt-3 text-sm text-amber-200">{addFormError}</p>

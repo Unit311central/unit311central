@@ -7,7 +7,15 @@ export type AssetOperationalStatus =
   | "Maintenance"
   | "Stopped"
   | "In Service"
-  | "Active Licence";
+  | "Active Licence"
+  | "Purchased, Not Received"
+  | "Purchased Received"
+  | "Received Deployed";
+
+export const SMARTPHONE_OPERATIONAL_STATUS_OPTIONS: Extract<
+  AssetOperationalStatus,
+  "Purchased, Not Received" | "Purchased Received" | "Received Deployed"
+>[] = ["Purchased, Not Received", "Purchased Received", "Received Deployed"];
 
 export type RtkCalibrationMode =
   | "Uncalibrated"
@@ -95,6 +103,11 @@ export type ManagedAsset = {
   notes: string;
   /** Links live simulator telemetry when set (matches DRONE_ID). */
   telemetryDroneId?: string;
+  /** Smartphone IMEI (Operations → Assets). */
+  imei?: string;
+  purchaseCostUsd?: number | null;
+  vendorPurchasedFrom?: string;
+  vendorInvoiceNumber?: string;
 };
 
 export const DEFAULT_ASSET_CATEGORIES = [
@@ -107,6 +120,7 @@ export const DEFAULT_ASSET_CATEGORIES = [
   "Transport Case",
   "4G Connectivity",
   "Software Licence",
+  "Smartphone",
 ] as const;
 
 /** Technology Management — hardware asset register categories (Central platform). */
@@ -154,6 +168,7 @@ export const MODELS_BY_CATEGORY: Record<string, string[]> = {
   "Networking Hardware": ["Cisco Meraki MR46", "Ubiquiti UniFi AP", "Fortinet FortiGate 60F"],
   Server: ["Dell PowerEdge R750", "HPE ProLiant DL380", "AWS Outpost rack"],
   "Mobile Phone": ["iPhone 15", "iPhone 15 Pro", "Samsung Galaxy S24"],
+  Smartphone: ["Samsung Galaxy A54", "Google Pixel 8", "iPhone 15", "Other / Custom"],
   Tablet: ["iPad Pro 11\"", "iPad 10th Gen"],
   Camera: ["Sony A7 IV", "Canon EOS R6 Mark II", "GoPro Hero 12"],
   "AV / Audio": ["Rode Wireless Pro", "Shure MV7+", "DJIMIC Mini"],
@@ -256,6 +271,8 @@ function categoryPrefix(category: string) {
       return "LT";
     case "Mobile Phone":
       return "PH";
+    case "Smartphone":
+      return "SMP";
     case "Tablet":
       return "TAB";
     case "Camera":
@@ -278,6 +295,7 @@ function categoryPrefix(category: string) {
 }
 
 function defaultStatusForCategory(category: string): AssetOperationalStatus {
+  if (category === "Smartphone") return "Purchased, Not Received";
   if (category === "Software Licence") return "Active Licence";
   if (category === "Charging Hub") return "In Service";
   if (category === "Transport Case" || category === "Flight Case") return "In Hangar";
@@ -1384,9 +1402,66 @@ export function assetStatusClass(status: AssetOperationalStatus | string) {
       return "border-cyan-400/40 bg-cyan-500/15 text-cyan-200";
     case "Active Licence":
       return "border-indigo-400/40 bg-indigo-500/15 text-indigo-200";
+    case "Purchased, Not Received":
+      return "border-amber-400/40 bg-amber-500/15 text-amber-200";
+    case "Purchased Received":
+      return "border-sky-400/40 bg-sky-500/15 text-sky-300";
+    case "Received Deployed":
+      return "border-emerald-400/40 bg-emerald-500/15 text-emerald-300";
     default:
       return "border-white/15 bg-white/5 text-white/50";
   }
+}
+
+export function isSmartphoneAsset(asset: Pick<ManagedAsset, "category">) {
+  return normalizeAssetCategoryLabel(asset.category) === "Smartphone";
+}
+
+function sanitizeAssetTagNameSegment(value: string) {
+  const compact = value.replace(/[^a-zA-Z0-9]+/g, "");
+  return compact || "ASSET";
+}
+
+function locationTagPrefix(location: string) {
+  const trimmed = location.trim();
+  if (!trimmed) return "LOC";
+  return trimmed.slice(0, 3).toUpperCase();
+}
+
+export type SmartphoneAssetTagInput = {
+  business: AssetBusinessOwnership;
+  wolfAssetType: WolfAssetType | null;
+  clientName: string | null;
+  location: string;
+  existingAssets: Pick<ManagedAsset, "category" | "assetTag">[];
+};
+
+export function buildSmartphoneAssetTag(input: SmartphoneAssetTagInput): string {
+  const businessSeg = input.business === "wolf" ? "WOLF" : "UNIT311";
+  const typeSeg =
+    input.business === "wolf"
+      ? input.wolfAssetType === "client"
+        ? "CLIENT"
+        : "INTERNAL"
+      : "ASSET";
+  const clientSeg = sanitizeAssetTagNameSegment(
+    input.clientName?.trim() ||
+      (input.business === "wolf"
+        ? input.wolfAssetType === "internal"
+          ? "Internal"
+          : "Client"
+        : "Unit311"),
+  );
+  const locSeg = locationTagPrefix(input.location);
+  const prefix = `${businessSeg}-${typeSeg}-SMP-${clientSeg}-${locSeg}-`;
+  const sequence =
+    input.existingAssets.filter(
+      (asset) =>
+        isSmartphoneAsset(asset) &&
+        asset.assetTag.startsWith(prefix) &&
+        /\d{3}$/.test(asset.assetTag),
+    ).length + 1;
+  return `${prefix}${String(sequence).padStart(3, "0")}`;
 }
 
 export function formatAssetDate(value: string) {
