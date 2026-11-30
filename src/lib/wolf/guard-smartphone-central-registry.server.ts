@@ -159,10 +159,8 @@ export async function listGuardSmartphoneAssetsForCustomerWorkspace(workspaceId:
     .replace(/[^a-z0-9]+/g, "");
 
   const assets = centralAssets.filter((asset) => {
-    if (!isGuardPhoneAsset(asset)) return false;
-
-    if (asset.assignedClientId && clientIds.has(asset.assignedClientId)) return true;
-
+    // An explicit WOLF-client phone tag is enough, even if the category was
+    // left at a default value in Central Operations → Assets.
     if (
       tagMatchesWolfClientPhone({
         assetTag: asset.assetTag,
@@ -172,6 +170,10 @@ export async function listGuardSmartphoneAssetsForCustomerWorkspace(workspaceId:
     ) {
       return true;
     }
+
+    if (!isGuardPhoneAsset(asset)) return false;
+
+    if (asset.assignedClientId && clientIds.has(asset.assignedClientId)) return true;
 
     if (asset.business !== "wolf" || asset.wolfAssetType !== "client") return false;
 
