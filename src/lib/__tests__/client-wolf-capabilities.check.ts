@@ -13,6 +13,7 @@ import {
   mapInternalClient,
   normalizeWolfOperationalCapabilities,
   WOLF_OPERATIONAL_CAPABILITIES,
+  type ManagedClient,
 } from "@/lib/client-management-data";
 import { MIGRATION_SATISFACTION_PROBES } from "@/lib/migration-satisfaction-probes";
 import { UNIT311_PENDING_MIGRATIONS } from "@/lib/unit311-pending-migrations";
@@ -32,12 +33,12 @@ assert.throws(
 
 assert.doesNotThrow(() => assertWolfClientOperationalCapabilities("unit311central", []));
 
-const wolfDraft = {
+const wolfDraft: ManagedClient = {
   ...createNewClientDraft(),
   id: "wolf-1",
   companyName: "Pack",
-  clientType: "wolf" as const,
-  wolfOperationalCapabilities: ["k9", "guard"] as const,
+  clientType: "wolf",
+  wolfOperationalCapabilities: ["k9", "guard"],
 };
 
 const createBody = buildCreateClientRequestBody(wolfDraft, { requireClientType: true });
@@ -84,7 +85,7 @@ assert.deepEqual(updateBody.wolfOperationalCapabilities, ["k9", "guard"]);
 
 const sql = readFileSync(MIGRATION, "utf8");
 assert.match(sql, /wolf_operational_capabilities text\[\]/);
-assert.match(sql, /drone.*fixed.*k9.*guard/s);
+assert.match(sql, /drone[\s\S]*fixed[\s\S]*k9[\s\S]*guard/);
 for (const cap of WOLF_OPERATIONAL_CAPABILITIES) {
   assert.match(sql, new RegExp(cap));
 }
