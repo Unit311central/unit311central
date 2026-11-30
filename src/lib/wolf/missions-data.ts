@@ -161,7 +161,13 @@ function text(value: unknown, maxLength: number): string {
   return typeof value === "string" ? value.trim().slice(0, maxLength) : "";
 }
 
-function finiteNumber(value: unknown, label: string, min: number, max: number): number {
+function finiteNumber(
+  value: unknown,
+  label: string,
+  min: number,
+  max: number,
+  decimals = 1,
+): number {
   const parsed = typeof value === "number" ? value : Number(String(value ?? "").trim());
   if (!Number.isFinite(parsed)) {
     throw new WolfMissionValidationError(`${label} must be a number.`);
@@ -169,7 +175,8 @@ function finiteNumber(value: unknown, label: string, min: number, max: number): 
   if (parsed < min || parsed > max) {
     throw new WolfMissionValidationError(`${label} must be between ${min} and ${max}.`);
   }
-  return Math.round(parsed * 10) / 10;
+  const factor = 10 ** decimals;
+  return Math.round(parsed * factor) / factor;
 }
 
 function missionType(value: unknown): WolfMissionType {
@@ -214,10 +221,10 @@ export function normalizeMissionInput(value: unknown): WolfMissionInput {
     const waypoint = item as Record<string, unknown>;
     return {
       latitude: Number(
-        finiteNumber(waypoint.latitude, `Waypoint ${index + 1} latitude`, -90, 90).toFixed(6),
+        finiteNumber(waypoint.latitude, `Waypoint ${index + 1} latitude`, -90, 90, 6).toFixed(6),
       ),
       longitude: Number(
-        finiteNumber(waypoint.longitude, `Waypoint ${index + 1} longitude`, -180, 180).toFixed(6),
+        finiteNumber(waypoint.longitude, `Waypoint ${index + 1} longitude`, -180, 180, 6).toFixed(6),
       ),
       altitude: finiteNumber(
         waypoint.altitude,
