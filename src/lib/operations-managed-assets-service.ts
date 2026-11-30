@@ -53,6 +53,15 @@ function rowToAsset(row: Record<string, unknown>): ManagedAsset {
     description: String(payload.description ?? ""),
     notes: String(payload.notes ?? ""),
     telemetryDroneId: payload.telemetryDroneId,
+    imei: typeof payload.imei === "string" ? payload.imei : "",
+    purchaseCostUsd:
+      payload.purchaseCostUsd === null || payload.purchaseCostUsd === undefined
+        ? null
+        : Number(payload.purchaseCostUsd),
+    vendorPurchasedFrom:
+      typeof payload.vendorPurchasedFrom === "string" ? payload.vendorPurchasedFrom : "",
+    vendorInvoiceNumber:
+      typeof payload.vendorInvoiceNumber === "string" ? payload.vendorInvoiceNumber : "",
     business: row.business === "wolf" ? "wolf" : "unit311",
     wolfAssetType:
       row.business === "wolf" && typeof row.wolf_asset_type === "string"
