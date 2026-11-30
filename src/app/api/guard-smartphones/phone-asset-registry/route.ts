@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
 
 import { apiErrorStatus } from "@/lib/api-error-status";
-import { requirePlatformSession } from "@/lib/platform-session";
+import { requireInternalWorkspaceSession } from "@/lib/internal-admin-auth";
 import { isSupabaseConfigured } from "@/lib/supabase/server";
-import { requireCurrentWorkspace } from "@/lib/workspace-context";
 import { listGuardSmartphoneAssetsForCustomerWorkspace } from "@/lib/wolf/guard-smartphone-central-registry.server";
 
 export const dynamic = "force-dynamic";
@@ -14,8 +13,9 @@ export async function GET() {
   }
 
   try {
-    await requirePlatformSession();
-    const workspace = await requireCurrentWorkspace();
+    const auth = await requireInternalWorkspaceSession();
+    if ("error" in auth) return auth.error;
+    const workspace = auth.workspace;
     const { assets, clientIds } = await listGuardSmartphoneAssetsForCustomerWorkspace(workspace.id);
     return NextResponse.json({ assets, clientIds, source: "unit311-central" });
   } catch (error) {

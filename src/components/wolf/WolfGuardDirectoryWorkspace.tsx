@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Loader2, Pencil, Plus, Shield, UserX } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -199,6 +200,14 @@ export default function WolfGuardDirectoryWorkspace() {
           <p className="mt-2 max-w-2xl text-sm text-white/55">
             Field guards for this workspace. Records stay in WOLF Cloud Postgres and are not login
             accounts on Unit311 Central.
+          </p>
+          <p className="mt-2 text-sm text-white/55">
+            <Link
+              href="/dashboard?view=wolf-phone-asset-registry"
+              className="underline text-sky-200/90 hover:text-sky-100"
+            >
+              Phone Asset Registry
+            </Link>
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

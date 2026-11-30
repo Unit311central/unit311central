@@ -50,5 +50,7 @@ assert.ok(
   "Ivanhoe default enablement must surface Guard Directory",
 );
 assert.ok(ivanhoeEnabledSubModules().includes("tools:wolf-guard-directory"));
+assert.ok(ivanhoeEnabledSubModules().includes("tools:wolf-phone-asset-registry"));
+assert.ok(ivanhoeEnabledSubModules().includes("tools:wolf-phone-link"));
 
 console.log("wolf-guards.check.ts — all assertions passed.");

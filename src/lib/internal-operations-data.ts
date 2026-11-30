@@ -285,6 +285,7 @@ export type InternalOperationsView =
   | "wolf-ground-webrtc"
   | "wolf-phone-link"
   | "wolf-guard-directory"
+  | "wolf-phone-asset-registry"
   | "wolf-veterinary-connection"
   | "wolf-course-overview"
   | "wolf-course-details"
@@ -655,6 +656,7 @@ export const internalOperationsViews: InternalOperationsView[] = [
   "wolf-ground-webrtc",
   "wolf-phone-link",
   "wolf-guard-directory",
+  "wolf-phone-asset-registry",
   "wolf-veterinary-connection",
   "wolf-course-overview",
   "wolf-course-details",
@@ -1636,6 +1638,10 @@ export const internalViewTitles: Record<
   "wolf-guard-directory": {
     title: "Guard Directory",
     subtitle: "WOLF AI · Guard operations",
+  },
+  "wolf-phone-asset-registry": {
+    title: "Phone Asset Registry",
+    subtitle: "WOLF AI · Guard smartphones",
   },
   "wolf-veterinary-connection": {
     title: "Veterinary Connection",

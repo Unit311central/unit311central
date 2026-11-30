@@ -255,6 +255,12 @@ function augmentToolsCatalogueSubModules(
           viewId: "wolf-guard-directory",
           moduleKeys: ["users"],
         },
+        {
+          id: "wolf-phone-asset-registry",
+          label: "Phone Asset Registry",
+          viewId: "wolf-phone-asset-registry",
+          moduleKeys: ["users"],
+        },
       ],
     };
   });

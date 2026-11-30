@@ -212,6 +212,9 @@ export const WolfPhoneLinkWorkspace = lazyWorkspace(
 export const WolfGuardDirectoryWorkspace = lazyWorkspace(
   () => import("@/components/wolf/WolfGuardDirectoryWorkspace"),
 );
+export const WolfPhoneAssetRegistryWorkspace = lazyWorkspace(
+  () => import("@/components/wolf/WolfPhoneAssetRegistryWorkspace"),
+);
 export const WolfVeterinaryConnectionWorkspace = lazyWorkspace(
   () => import("@/components/wolf/WolfVeterinaryConnectionWorkspace"),
 );
