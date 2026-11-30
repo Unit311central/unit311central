@@ -354,7 +354,14 @@ export async function middleware(request: NextRequest) {
   }
 
   // --- Customer workspace hosts: route into the app (existence checked in /ws/[slug]) ---
-  let workspaceSlug = parseClientPlatformSubdomainSafe(host) ?? parseWolfRealtimeCustomerSlug(host);
+  const wolfRealtimeSlug = parseWolfRealtimeCustomerSlug(host);
+  if (wolfRealtimeSlug && pathname === "/api/phone-assets") {
+  return redirectExternal(
+      `https://${wolfRealtimeSlug}.${UNIT311_SITE_HOST}/api/phone-assets${search}`,
+    );
+  }
+
+  let workspaceSlug = parseClientPlatformSubdomainSafe(host) ?? wolfRealtimeSlug;
   if (workspaceSlug === "lms-preview" && normalizedHost === TALANTON_LMS_PREVIEW_HOST) {
     workspaceSlug = TALANTON_IMPACT_SLUG;
   }
