@@ -81,6 +81,7 @@ const nextConfig: NextConfig = {
   // Architecture diagram live-seeds read these at runtime on Vercel (docs/ is otherwise excluded).
   outputFileTracingIncludes: {
     // Mission Planner ensures its tables at runtime from the checked-in migration.
+    "/api/missions": ["./supabase/migrations/238_wolf_missions.sql"],
     "/api/missions/**": ["./supabase/migrations/238_wolf_missions.sql"],
     "/api/architecture-diagrams": [
       "./docs/VERCEL_ARCHITECTURE.md",
