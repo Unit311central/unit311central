@@ -1,10 +1,8 @@
 import { usesWorkspaceTenantUserManagement } from "@/lib/customer-workspace-surface";
-import { isPailexSlug } from "@/lib/pailex/pailex-surface";
-import { listWorkspaceAdminRecords } from "@/lib/platform-workspaces/workspace-admin-service";
 import type { WorkspaceAdminRecord } from "@/lib/platform-workspaces/types";
 import type { InternalOperationsView } from "@/lib/internal-operations-data";
 import { viewsForWorkspaceEnablement } from "@/lib/workspace-enabled-views";
-import { isWolfCentralSlug } from "@/lib/wolf/wolf-surface";
+import { isWolfEcosystemWorkspaceRecord } from "@/lib/wolf/wolf-workspace-discovery";
 
 export type UserProvisioningContext = "unit311central" | "wolf";
 
@@ -24,42 +22,21 @@ export function supportsCentralUserProvisioningContext(
   return !usesWorkspaceTenantUserManagement(workspaceSlug, username);
 }
 
-export function isWolfEcosystemWorkspaceRecord(record: Pick<
-  WorkspaceAdminRecord,
-  "slug" | "enabledModules" | "enabledSubModules"
->): boolean {
-  if (isWolfCentralSlug(record.slug)) return true;
-  if (isPailexSlug(record.slug)) return true;
-  if (record.enabledModules.some((entry) => entry.toLowerCase().startsWith("wolf"))) {
-    return true;
-  }
-  if (
-    record.enabledSubModules.some(
-      (entry) =>
-        entry.toLowerCase().includes("wolf") || entry.toLowerCase().startsWith("pailex"),
-    )
-  ) {
-    return true;
-  }
-  return false;
+/** @deprecated Prefer isWolfEcosystemWorkspaceRecord from wolf-workspace-discovery */
+export function isWolfEcosystemWorkspaceRecordLegacy(
+  record: Pick<WorkspaceAdminRecord, "slug" | "enabledModules" | "enabledSubModules">,
+): boolean {
+  return isWolfEcosystemWorkspaceRecord(
+    {
+      ...record,
+      name: "",
+      companyName: "",
+    },
+    null,
+  );
 }
 
-export async function listWolfEcosystemProvisioningWorkspaces(): Promise<
-  WolfProvisioningWorkspaceOption[]
-> {
-  const records = await listWorkspaceAdminRecords({ status: "Active", type: "all" });
-  return records
-    .filter(isWolfEcosystemWorkspaceRecord)
-    .map((record) => ({
-      workspaceId: record.workspaceId,
-      slug: record.slug,
-      name: record.name,
-      companyName: record.companyName || record.name,
-      enabledModules: record.enabledModules,
-      enabledSubModules: record.enabledSubModules,
-    }))
-    .sort((a, b) => a.companyName.localeCompare(b.companyName));
-}
+export { isWolfEcosystemWorkspaceRecord } from "@/lib/wolf/wolf-workspace-discovery";
 
 export function workspaceContextAllowedViews(
   enabledModules: readonly string[],
