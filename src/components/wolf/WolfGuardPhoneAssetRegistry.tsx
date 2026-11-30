@@ -3,45 +3,71 @@
 import { useEffect, useState } from "react";
 
 import type { ManagedAsset } from "@/lib/asset-management-data";
+import {
+  isAbsoluteApiUrl,
+  wolfPhoneAssetRegistryFetchUrls,
+} from "@/lib/wolf/wolf-customer-workspace-api-bases";
 
-const REGISTRY_PATHS = [
-  "/api/guard-smartphones/phone-asset-registry",
-  "/api/wolf/guard-smartphones/phone-asset-registry",
-] as const;
+type RegistryResponse = {
+  assets?: ManagedAsset[];
+  error?: string;
+};
 
-export function WolfGuardPhoneAssetRegistry() {
-  const [assets, setAssets] = useState<ManagedAsset[] | null>(null);
+export type WolfGuardPhoneAssetRegistryProps = {
+  /** When defined, the registry was resolved on the server and the client skips refetching. */
+  initialAssets?: ManagedAsset[];
+};
+
+export function WolfGuardPhoneAssetRegistry({ initialAssets }: WolfGuardPhoneAssetRegistryProps) {
+  const serverPrimed = initialAssets !== undefined;
+  const [assets, setAssets] = useState<ManagedAsset[] | null>(serverPrimed ? initialAssets : null);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(!serverPrimed);
 
   useEffect(() => {
+    if (serverPrimed) {
+      return;
+    }
+
     let cancelled = false;
 
     async function load() {
+      setLoading(true);
       setError(null);
-      for (const path of REGISTRY_PATHS) {
+
+      const paths = wolfPhoneAssetRegistryFetchUrls();
+
+      for (const path of paths) {
         try {
-          const response = await fetch(path, { cache: "no-store" });
-          const data = (await response.json()) as { assets?: ManagedAsset[]; error?: string };
+          const response = await fetch(path, {
+            cache: "no-store",
+            credentials: isAbsoluteApiUrl(path) ? "include" : "same-origin",
+          });
+          const data = (await response.json()) as RegistryResponse;
           if (!response.ok) {
             if (!cancelled) setError(data.error || "The asset registry could not be loaded.");
+            if (response.status !== 404) continue;
             continue;
           }
           if (!cancelled) {
             setAssets(data.assets ?? []);
             setError(null);
+            setLoading(false);
           }
           return;
         } catch {
           if (!cancelled) setError("The asset registry could not be loaded.");
         }
       }
+
+      if (!cancelled) setLoading(false);
     }
 
     void load();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [serverPrimed]);
 
   if (error) {
     return (
@@ -52,7 +78,7 @@ export function WolfGuardPhoneAssetRegistry() {
     );
   }
 
-  if (!assets) {
+  if (loading || !assets) {
     return <p className="text-sm text-white/60">Loading phone asset registry…</p>;
   }
 

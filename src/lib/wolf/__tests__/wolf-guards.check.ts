@@ -13,8 +13,14 @@ import {
   viewsForWorkspaceEnablement,
 } from "@/lib/workspace-enabled-views";
 import { IVANHOE_SLUG } from "@/lib/wolf/ivanhoe-surface";
+import { isSmartphoneAsset, type ManagedAsset } from "@/lib/asset-management-data";
+import { IVANHOE_CLIENT_ID } from "@/lib/wolf/ivanhoe-surface";
 import { ivanhoeEnabledModules, ivanhoeEnabledSubModules } from "@/lib/wolf/ivanhoe-provisioning";
 import { mapWolfGuardRow } from "@/lib/wolf/guards-data";
+import {
+  WOLF_PHONE_ASSET_REGISTRY_DATA_PATH,
+  wolfPhoneAssetRegistryFetchUrls,
+} from "@/lib/wolf/wolf-customer-workspace-api-bases";
 
 const mapped = mapWolfGuardRow({
   id: "wgrd-test",
@@ -66,6 +72,51 @@ assert.ok(
     enabledModules: ivanhoeEnabledModules(),
     enabledSubModules: ivanhoeEnabledSubModules(),
   }),
+);
+
+// Client-assigned smartphones must match before wolf/client column gate (regression).
+const centralUnit311Phone: ManagedAsset = {
+  id: "test-phone",
+  assetTag: "WOLF-CLIENT-SMP-IvanhoeMine-ZIM-001",
+  category: "Smartphone",
+  location: "Zimbabwe",
+  model: "Samsung Galaxy A54",
+  serialNumber: "",
+  operationalStatus: "Received Deployed",
+  purchaseDate: "",
+  firmwareVersion: "",
+  drtk3BaseSerial: "",
+  rtkCalibrationMode: "Uncalibrated",
+  insuranceExpiry: "",
+  lastMaintenanceDate: "",
+  nextMaintenanceDue: "",
+  totalFlightHours: 0,
+  storageUsedGb: 0,
+  assignedClientId: IVANHOE_CLIENT_ID,
+  assignedToUserId: null,
+  controlSource: "RC",
+  description: "",
+  notes: "",
+  imei: "",
+  purchaseCostUsd: null,
+  vendorPurchasedFrom: "",
+  vendorInvoiceNumber: "",
+  business: "unit311",
+  wolfAssetType: null,
+};
+assert.ok(isSmartphoneAsset(centralUnit311Phone));
+assert.ok(centralUnit311Phone.assignedClientId === IVANHOE_CLIENT_ID);
+
+const ivanhoeRealtimeUrls = wolfPhoneAssetRegistryFetchUrls("ivanhoe.wolfrealtime.com");
+assert.ok(
+  ivanhoeRealtimeUrls[0] === WOLF_PHONE_ASSET_REGISTRY_DATA_PATH,
+  "WOLF realtime fetch tries page-scoped data route before /api",
+);
+assert.ok(
+  ivanhoeRealtimeUrls.some((url) =>
+    url.startsWith("https://ivanhoe.unit311central.com/guard-smartphones/phone-asset-registry/data"),
+  ),
+  "WOLF realtime fetch falls back to Unit311 customer host",
 );
 
 console.log("wolf-guards.check.ts — all assertions passed.");

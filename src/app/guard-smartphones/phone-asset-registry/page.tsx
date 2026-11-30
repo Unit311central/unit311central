@@ -1,8 +1,11 @@
 import { WolfGuardPhoneAssetRegistry } from "@/components/wolf/WolfGuardPhoneAssetRegistry";
+import { loadGuardPhoneAssetRegistryForPage } from "@/lib/wolf/guard-phone-asset-registry-page.server";
 
 export const dynamic = "force-dynamic";
 
-export default function GuardSmartphonePhoneAssetRegistryPage() {
+export default async function GuardSmartphonePhoneAssetRegistryPage() {
+  const payload = await loadGuardPhoneAssetRegistryForPage();
+
   return (
     <div className="min-h-screen bg-[#060d18] px-6 py-10 text-white">
       <div className="mx-auto max-w-5xl">
@@ -11,7 +14,9 @@ export default function GuardSmartphonePhoneAssetRegistryPage() {
           Physical phone records from the Unit311 Central Asset Registry.
         </p>
         <div className="mt-8">
-          <WolfGuardPhoneAssetRegistry />
+          <WolfGuardPhoneAssetRegistry
+            initialAssets={payload.error ? undefined : (payload.assets ?? undefined)}
+          />
         </div>
       </div>
     </div>
