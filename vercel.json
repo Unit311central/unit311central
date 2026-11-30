@@ -5,6 +5,18 @@
   "env": {
     "NEXT_PUBLIC_SAEC_DISCOVERY_REQUIRE_AUTH": "true"
   },
+  "rewrites": [
+    {
+      "source": "/api/phone-assets",
+      "has": [
+        {
+          "type": "host",
+          "value": "ivanhoe.wolfrealtime.com"
+        }
+      ],
+      "destination": "https://ivanhoe.unit311central.com/api/phone-assets"
+    }
+  ],
   "headers": [
     {
       "source": "/api/phone-assets",

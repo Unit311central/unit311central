@@ -1,8 +1,14 @@
 {
-  "comment": "Merge this rewrites block into the Wolf Areas Vercel project vercel.json, then redeploy.",
+  "comment": "Canonical Wolf Realtime phone registry proxy lives in the repo root vercel.json (host-scoped for ivanhoe.wolfrealtime.com). Wolf Areas and unit311central projects that deploy this repo pick it up on the next production deploy.",
   "rewrites": [
     {
       "source": "/api/phone-assets",
+      "has": [
+        {
+          "type": "host",
+          "value": "ivanhoe.wolfrealtime.com"
+        }
+      ],
       "destination": "https://ivanhoe.unit311central.com/api/phone-assets"
     }
   ]
