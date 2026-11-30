@@ -13,7 +13,6 @@ import { isSupabaseConfigured } from "@/lib/supabase/server";
 import { INTERNAL_WORKSPACE_SLUG } from "@/lib/workspace-host";
 import { findWorkspaceBySlug } from "@/lib/workspace-host";
 import { IVANHOE_CLIENT_ID, IVANHOE_SLUG, isIvanhoeSlug } from "@/lib/wolf/ivanhoe-surface";
-import { IVANHOE_PHONE_ASSET_TAG } from "@/lib/wolf/ivanhoe-phone-asset-wire";
 import { workspaceSlugHintsFromCompanyName } from "@/lib/wolf/wolf-workspace-discovery";
 
 function hostFromAbsoluteUrl(value: string | null | undefined): string | null {
@@ -24,6 +23,35 @@ function hostFromAbsoluteUrl(value: string | null | undefined): string | null {
   } catch {
     return null;
   }
+}
+
+function compactTagValue(value: string | null | undefined): string {
+  return String(value ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "");
+}
+
+/**
+ * Accept human-entered tags such as `wolf-client-ivanhoe mine-smartphone` as
+ * well as the generated `WOLF-CLIENT-SMP-IvanhoeMine-ZIM-001` format. The tag
+ * must identify a WOLF client phone and a workspace/company hint.
+ */
+function tagMatchesWolfClientPhone(input: {
+  assetTag: string;
+  hints: Set<string>;
+  companyCompact: string;
+}): boolean {
+  const tag = compactTagValue(input.assetTag);
+  if (!tag) return false;
+  if (!tag.includes("wolf") || !tag.includes("client")) return false;
+  if (!tag.includes("smartphone") && !tag.includes("smp")) return false;
+
+  if (input.companyCompact && tag.includes(input.companyCompact)) return true;
+  for (const hint of input.hints) {
+    const compactHint = compactTagValue(hint);
+    if (compactHint && tag.includes(compactHint)) return true;
+  }
+  return false;
 }
 
 function slugHintsForWorkspace(input: {
@@ -135,6 +163,16 @@ export async function listGuardSmartphoneAssetsForCustomerWorkspace(workspaceId:
 
     if (asset.assignedClientId && clientIds.has(asset.assignedClientId)) return true;
 
+    if (
+      tagMatchesWolfClientPhone({
+        assetTag: asset.assetTag,
+        hints: workspaceHints,
+        companyCompact,
+      })
+    ) {
+      return true;
+    }
+
     if (asset.business !== "wolf" || asset.wolfAssetType !== "client") return false;
 
     const tag = asset.assetTag.toLowerCase();
@@ -153,7 +191,7 @@ export async function listGuardSmartphoneAssetsForCustomerWorkspace(workspaceId:
   return { assets, clientIds: [...clientIds] };
 }
 
-/** Targeted load for the single Ivanhoe smartphone (Operations → Assets tag). */
+/** All Ivanhoe guard smartphones in Central Operations → Assets. */
 export async function listIvanhoePhoneAssetsForWolfRealtime(): Promise<ManagedAsset[]> {
   if (!isSupabaseConfigured()) {
     throw new Error("Supabase is not configured.");
@@ -165,6 +203,5 @@ export async function listIvanhoePhoneAssetsForWolfRealtime(): Promise<ManagedAs
   }
 
   const { assets } = await listGuardSmartphoneAssetsForCustomerWorkspace(ivanhoeWorkspace.id);
-  const tagged = assets.filter((asset) => asset.assetTag === IVANHOE_PHONE_ASSET_TAG);
-  return tagged.length ? tagged : assets;
+  return assets;
 }
