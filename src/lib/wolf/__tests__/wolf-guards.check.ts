@@ -7,7 +7,12 @@ import assert from "node:assert/strict";
 
 import { isInternalOperationsView } from "@/lib/internal-operations-data";
 import { getWorkspaceModuleEntry } from "@/lib/platform-workspaces/module-catalogue";
-import { viewsForWorkspaceEnablement } from "@/lib/workspace-enabled-views";
+import {
+  applyIvanhoeWorkspaceAllowedViews,
+  isViewAllowedForWorkspaceGrants,
+  viewsForWorkspaceEnablement,
+} from "@/lib/workspace-enabled-views";
+import { IVANHOE_SLUG } from "@/lib/wolf/ivanhoe-surface";
 import { ivanhoeEnabledModules, ivanhoeEnabledSubModules } from "@/lib/wolf/ivanhoe-provisioning";
 import { mapWolfGuardRow } from "@/lib/wolf/guards-data";
 
@@ -52,5 +57,15 @@ assert.ok(
 assert.ok(ivanhoeEnabledSubModules().includes("tools:wolf-guard-directory"));
 assert.ok(ivanhoeEnabledSubModules().includes("tools:wolf-phone-asset-registry"));
 assert.ok(ivanhoeEnabledSubModules().includes("tools:wolf-phone-link"));
+
+const merged = applyIvanhoeWorkspaceAllowedViews(["home"], IVANHOE_SLUG, ivanhoeEnabledModules(), ivanhoeEnabledSubModules());
+assert.ok(merged?.includes("wolf-phone-asset-registry"));
+assert.ok(
+  isViewAllowedForWorkspaceGrants("wolf-phone-asset-registry", ["home"], {
+    workspaceSlug: IVANHOE_SLUG,
+    enabledModules: ivanhoeEnabledModules(),
+    enabledSubModules: ivanhoeEnabledSubModules(),
+  }),
+);
 
 console.log("wolf-guards.check.ts — all assertions passed.");

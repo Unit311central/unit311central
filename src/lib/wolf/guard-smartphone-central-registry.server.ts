@@ -126,9 +126,10 @@ export async function listGuardSmartphoneAssetsForCustomerWorkspace(workspaceId:
 
   const assets = centralAssets.filter((asset) => {
     if (!isGuardPhoneAsset(asset)) return false;
-    if (asset.business !== "wolf" || asset.wolfAssetType !== "client") return false;
 
     if (asset.assignedClientId && clientIds.has(asset.assignedClientId)) return true;
+
+    if (asset.business !== "wolf" || asset.wolfAssetType !== "client") return false;
 
     const tag = asset.assetTag.toLowerCase();
     const tagCompact = tag.replace(/[^a-z0-9]+/g, "");

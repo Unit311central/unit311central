@@ -12,6 +12,7 @@ import { WOLF_CENTRAL_ANALYTICS_VIEWS } from "@/lib/wolf/wolf-analytics-nav";
 import { WOLF_COURSE_RESPONSE_VIEWS } from "@/lib/wolf/course-response-views";
 import { WOLF_PLANTATION_CHALLENGE_VIEWS } from "@/lib/wolf/plantation-challenge-views";
 import { WOLF_STABLE_VIEWS } from "@/lib/wolf/stable/views";
+import { isIvanhoeSlug } from "@/lib/wolf/ivanhoe-surface";
 import { isWolfCentralSlug } from "@/lib/wolf/wolf-surface";
 import { isWolfSentinelSlug } from "@/lib/wolf/wolf-sentinel";
 import { isWolfSentinelView } from "@/lib/wolf/wolf-sentinel-nav";
@@ -110,6 +111,14 @@ export function isViewAllowedForWorkspaceGrants(
 
   if (isWolfSentinelSlug(slug) && isWolfSentinelView(view)) {
     return true;
+  }
+
+  if (isIvanhoeSlug(slug)) {
+    const enabledViews = viewsForWorkspaceEnablement(
+      options?.enabledModules,
+      options?.enabledSubModules,
+    );
+    if (enabledViews.includes(view)) return true;
   }
 
   if (isWolfCentralSlug(slug)) {
@@ -231,6 +240,21 @@ export function applyTalantonWorkspaceAllowedViews(
   return [...merged];
 }
 
+/** Ivanhoe (and provisioned WOLF customer ops): union grants with Tools submodule views. */
+export function applyIvanhoeWorkspaceAllowedViews(
+  allowedViews: InternalOperationsView[] | null | undefined,
+  workspaceSlug: string | null | undefined,
+  enabledModules: readonly string[] | null | undefined,
+  enabledSubModules: readonly string[] | null | undefined,
+): InternalOperationsView[] | null {
+  if (!isIvanhoeSlug(workspaceSlug)) return allowedViews ?? null;
+  return mergeAllowedViewsWithWorkspaceEnablement(
+    allowedViews,
+    enabledModules,
+    enabledSubModules,
+  );
+}
+
 /** Apply workspace-specific catalogue view merges (Demo, then Green Desert). */
 export function applyWorkspaceCatalogueAllowedViews(
   allowedViews: InternalOperationsView[] | null | undefined,
@@ -255,8 +279,14 @@ export function applyWorkspaceCatalogueAllowedViews(
     enabledModules,
     enabledSubModules,
   );
-  return applyGreenDesertWorkspaceAllowedViews(
+  const ivanhoeMerged = applyIvanhoeWorkspaceAllowedViews(
     wolfMerged,
+    workspaceSlug,
+    enabledModules,
+    enabledSubModules,
+  );
+  return applyGreenDesertWorkspaceAllowedViews(
+    ivanhoeMerged,
     workspaceSlug,
     enabledModules,
     enabledSubModules,

@@ -250,6 +250,12 @@ function augmentToolsCatalogueSubModules(
       subModules: [
         ...entry.subModules,
         {
+          id: "wolf-phone-link",
+          label: "Phone Link",
+          viewId: "wolf-phone-link",
+          moduleKeys: ["users"],
+        },
+        {
           id: "wolf-guard-directory",
           label: "Guard Directory",
           viewId: "wolf-guard-directory",
