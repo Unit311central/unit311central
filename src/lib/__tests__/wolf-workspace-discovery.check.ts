@@ -9,6 +9,7 @@ import {
   workspaceMatchesWolfDiscoverySignals,
   workspaceSlugHintsFromCompanyName,
 } from "@/lib/wolf/wolf-workspace-discovery";
+import { IVANHOE_SLUG } from "@/lib/wolf/ivanhoe-surface";
 
 assert.deepEqual(workspaceSlugHintsFromCompanyName("Ivanhoe Mine"), [
   "ivanhoe-mine",
@@ -23,6 +24,16 @@ assert.equal(
     enabledSubModules: [],
   }),
   false,
+);
+
+assert.equal(
+  isWolfEcosystemWorkspaceByMetadata({
+    slug: IVANHOE_SLUG,
+    enabledModules: [],
+    enabledSubModules: [],
+  }),
+  true,
+  "ivanhoe slug is a known WOLF customer workspace",
 );
 
 const signals = {

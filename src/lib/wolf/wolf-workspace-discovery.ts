@@ -1,6 +1,7 @@
 import { normalizeSlug } from "@/lib/platform-workspaces/workspace-admin-mappers";
 import type { WorkspaceAdminRecord } from "@/lib/platform-workspaces/types";
 import { isPailexSlug } from "@/lib/pailex/pailex-surface";
+import { isIvanhoeSlug } from "@/lib/wolf/ivanhoe-surface";
 import { isWolfCentralSlug } from "@/lib/wolf/wolf-surface";
 
 export type WolfWorkspaceDiscoverySignals = {
@@ -27,6 +28,7 @@ export function isWolfEcosystemWorkspaceByMetadata(
 ): boolean {
   if (isWolfCentralSlug(record.slug)) return true;
   if (isPailexSlug(record.slug)) return true;
+  if (isIvanhoeSlug(record.slug)) return true;
   if (record.enabledModules.some((entry) => entry.toLowerCase().startsWith("wolf"))) {
     return true;
   }
