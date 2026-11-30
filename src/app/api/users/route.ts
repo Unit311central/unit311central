@@ -23,10 +23,10 @@ import { isDemoApiRequest } from "@/lib/demo/demo-request";
 import { listDemoWorkspaceUsers } from "@/lib/demo/demo-users-service";
 import { isDemoWorkspaceSlug } from "@/lib/demo/read-only";
 import {
-  isWolfEcosystemWorkspaceRecord,
   supportsCentralUserProvisioningContext,
   type UserProvisioningContext,
 } from "@/lib/central-user-provisioning";
+import { isWolfEcosystemWorkspaceForProvisioning } from "@/lib/central-user-provisioning.server";
 import { usesWorkspaceTenantUserManagement } from "@/lib/customer-workspace-surface";
 import { getWorkspaceAdminRecord } from "@/lib/platform-workspaces/workspace-admin-service";
 
@@ -122,7 +122,10 @@ export async function POST(request: NextRequest) {
         );
       }
       const workspaceRecord = await getWorkspaceAdminRecord(targetWorkspaceId);
-      if (!workspaceRecord || !isWolfEcosystemWorkspaceRecord(workspaceRecord)) {
+      if (
+        !workspaceRecord ||
+        !(await isWolfEcosystemWorkspaceForProvisioning(workspaceRecord))
+      ) {
         return NextResponse.json(
           { error: "The selected WOLF workspace is invalid or unavailable." },
           { status: 400 },

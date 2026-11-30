@@ -8,9 +8,9 @@ import path from "node:path";
 
 import {
   intersectAllowedViewsWithWorkspace,
-  isWolfEcosystemWorkspaceRecord,
   supportsCentralUserProvisioningContext,
 } from "@/lib/central-user-provisioning";
+import { isWolfEcosystemWorkspaceRecord } from "@/lib/wolf/wolf-workspace-discovery";
 
 assert.equal(supportsCentralUserProvisioningContext("unit311", "admin@unit311central.com"), true);
 assert.equal(supportsCentralUserProvisioningContext("interfaceworx", "owner@example.com"), false);
@@ -19,8 +19,11 @@ assert.equal(
   false,
 );
 
+const bare = { name: "", companyName: "" };
+
 assert.equal(
   isWolfEcosystemWorkspaceRecord({
+    ...bare,
     slug: "wolf-central",
     enabledModules: [],
     enabledSubModules: [],
@@ -29,6 +32,7 @@ assert.equal(
 );
 assert.equal(
   isWolfEcosystemWorkspaceRecord({
+    ...bare,
     slug: "pailex",
     enabledModules: [],
     enabledSubModules: [],
@@ -37,6 +41,7 @@ assert.equal(
 );
 assert.equal(
   isWolfEcosystemWorkspaceRecord({
+    ...bare,
     slug: "interfaceworx",
     enabledModules: ["clients"],
     enabledSubModules: [],
@@ -45,6 +50,7 @@ assert.equal(
 );
 assert.equal(
   isWolfEcosystemWorkspaceRecord({
+    ...bare,
     slug: "acmemining",
     enabledModules: ["wolf-animals"],
     enabledSubModules: [],
@@ -63,7 +69,10 @@ const root = process.cwd();
 const usersRoute = fs.readFileSync(path.join(root, "src/app/api/users/route.ts"), "utf8");
 assert.match(usersRoute, /provisioningContext/);
 assert.match(usersRoute, /targetWorkspaceId/);
-assert.match(usersRoute, /listWolfEcosystemProvisioningWorkspaces|getWorkspaceAdminRecord/);
+assert.match(
+  usersRoute,
+  /isWolfEcosystemWorkspaceForProvisioning|getWorkspaceAdminRecord/,
+);
 
 const wizard = fs.readFileSync(
   path.join(root, "src/components/testflighthub/AddUserAccessWizard.tsx"),
@@ -76,6 +85,6 @@ const provRoute = fs.readFileSync(
   path.join(root, "src/app/api/users/provisioning-context/route.ts"),
   "utf8",
 );
-assert.match(provRoute, /listWolfEcosystemProvisioningWorkspaces/);
+assert.match(provRoute, /central-user-provisioning\.server/);
 
 console.log("ok  central-user-provisioning checks passed\n");

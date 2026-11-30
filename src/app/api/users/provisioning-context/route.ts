@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
 
-import {
-  listWolfEcosystemProvisioningWorkspaces,
-  supportsCentralUserProvisioningContext,
-} from "@/lib/central-user-provisioning";
+import { listWolfEcosystemProvisioningWorkspaces } from "@/lib/central-user-provisioning.server";
+import { supportsCentralUserProvisioningContext } from "@/lib/central-user-provisioning";
 import { requireUsersModuleAdministratorSession } from "@/lib/internal-admin-auth";
 import { isSupabaseConfigured } from "@/lib/supabase/server";
 
