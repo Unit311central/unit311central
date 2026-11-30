@@ -1,6 +1,11 @@
 import "server-only";
 
 import { isSmartphoneAsset, type ManagedAsset } from "@/lib/asset-management-data";
+
+function isGuardPhoneAsset(asset: Pick<ManagedAsset, "category">) {
+  const category = asset.category.trim().toLowerCase();
+  return isSmartphoneAsset(asset) || category === "mobile phone";
+}
 import { listOperationsManagedAssetsForWorkspaceId } from "@/lib/operations-managed-assets-service";
 import { getWorkspaceAdminRecord } from "@/lib/platform-workspaces/workspace-admin-service";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
@@ -120,7 +125,7 @@ export async function listGuardSmartphoneAssetsForCustomerWorkspace(workspaceId:
     .replace(/[^a-z0-9]+/g, "");
 
   const assets = centralAssets.filter((asset) => {
-    if (!isSmartphoneAsset(asset)) return false;
+    if (!isGuardPhoneAsset(asset)) return false;
     if (asset.business !== "wolf" || asset.wolfAssetType !== "client") return false;
 
     if (asset.assignedClientId && clientIds.has(asset.assignedClientId)) return true;

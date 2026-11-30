@@ -23,7 +23,8 @@ import {
   requestTargetsWolfSentinel,
 } from "@/lib/wolf/wolf-sentinel";
 import { resolveTalantonSlugFromHost } from "@/lib/talanton-surface";
-import { parseWolfRealtimeCustomerSlug } from "@/lib/wolf/wolf-realtime-surface";
+import { findWorkspaceByCustomerHostSlug } from "@/lib/wolf/wolf-customer-workspace-host";
+import { isWolfRealtimeCustomerHost, parseWolfRealtimeCustomerSlug } from "@/lib/wolf/wolf-realtime-surface";
 import {
   INTERNAL_WORKSPACE_SLUG,
   findWorkspaceById,
@@ -304,7 +305,11 @@ export const getWorkspaceContextDiagnostics = cache(
     }
 
     if (customerSlug) {
-      const record = await findWorkspaceBySlug(customerSlug);
+      const record =
+        (await findWorkspaceBySlug(customerSlug)) ??
+        (isWolfRealtimeCustomerHost(host)
+          ? await findWorkspaceByCustomerHostSlug(customerSlug)
+          : null);
       if (!record) {
         if (session && allowsAbhiPlatformWorkspaceAccess(session, customerSlug)) {
           return {

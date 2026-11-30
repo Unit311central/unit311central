@@ -1,6 +1,7 @@
 import "server-only";
 
 import { parseClientPlatformSubdomainSafe } from "@/lib/app-domains";
+import { parseWolfRealtimeCustomerSlug } from "@/lib/wolf/wolf-realtime-surface";
 import { isSupabaseConfigured } from "@/lib/supabase/server";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { WOLF_CENTRAL_SLUG } from "@/lib/wolf/wolf-surface";
@@ -23,7 +24,10 @@ function hostFromAbsoluteUrl(value: string | null | undefined): string | null {
 function slugFromPlatformUrl(value: string | null | undefined): string | null {
   const host = hostFromAbsoluteUrl(value);
   if (!host) return null;
-  return parseClientPlatformSubdomainSafe(host);
+  return (
+    parseClientPlatformSubdomainSafe(host) ??
+    parseWolfRealtimeCustomerSlug(host)
+  );
 }
 
 export async function loadWolfWorkspaceDiscoverySignals(): Promise<WolfWorkspaceDiscoverySignals> {
@@ -69,6 +73,19 @@ export async function loadWolfWorkspaceDiscoverySignals(): Promise<WolfWorkspace
     const hasProvisionedHost = Boolean(subdomain || slugFromUrl);
     if (hasProvisionedHost && row.workspace_id) {
       provisionedWorkspaceIds.add(String(row.workspace_id));
+    }
+  }
+
+  const { data: hostAliases, error: aliasError } = await supabase
+    .from("workspace_host_aliases")
+    .select("alias_subdomain, workspace_slug");
+
+  if (!aliasError) {
+    for (const row of hostAliases ?? []) {
+      const alias = String(row.alias_subdomain ?? "").trim().toLowerCase();
+      const slug = String(row.workspace_slug ?? "").trim().toLowerCase();
+      if (alias) slugHints.add(alias);
+      if (slug) slugHints.add(slug);
     }
   }
 

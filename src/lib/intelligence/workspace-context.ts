@@ -3,6 +3,7 @@ import {
   isInternalDomainHost,
   parseClientPlatformSubdomainSafe,
 } from "@/lib/app-domains";
+import { parseWolfRealtimeCustomerSlug } from "@/lib/wolf/wolf-realtime-surface";
 import { demoWorkspaceSlug } from "@/lib/runtime-surface";
 import { canonicalizeSaecWorkspaceSlug } from "@/lib/saec-surface";
 import { INTERNAL_WORKSPACE_SLUG } from "@/lib/workspace-host";
@@ -26,7 +27,8 @@ function canonicalizeIntelligenceWorkspaceSlug(
 }
 
 export function resolveWorkspaceSlugFromHost(host: string | null | undefined): string | null {
-  const customerSlug = parseClientPlatformSubdomainSafe(host);
+  const customerSlug =
+    parseClientPlatformSubdomainSafe(host) ?? parseWolfRealtimeCustomerSlug(host);
   if (customerSlug) return canonicalizeIntelligenceWorkspaceSlug(customerSlug);
   if (isDemoDomainHost(host)) return demoWorkspaceSlug();
   if (isInternalDomainHost(host)) return INTERNAL_WORKSPACE_SLUG;
