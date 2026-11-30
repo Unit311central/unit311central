@@ -21,6 +21,7 @@ export function ivanhoeEnabledSubModules(): string[] {
     "wolf-fleet:wolf-fleet",
     "wolf-drone-operations:wolf-drone-operations",
     "tools:tools",
+    "tools:wolf-guard-directory",
     "support-desk:support-desk",
     "settings:settings",
     "settings:users",

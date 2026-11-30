@@ -90,6 +90,7 @@ assert.deepEqual(toolViews, [
   "wolf-test-ground",
   "wolf-ground-webrtc",
   "wolf-phone-link",
+  "wolf-guard-directory",
   "wolf-veterinary-connection",
   "wolf-sky",
 ]);
@@ -106,6 +107,7 @@ assert.deepEqual(surfacedToolLabels, [
   "WOLF Test Ground",
   "WOLF Test Ground WebRTC",
   "Phone Link",
+  "Guard Directory",
   "Veterinary Connection",
   "WOLF Sky",
   "Course responses",
