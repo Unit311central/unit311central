@@ -30,6 +30,19 @@
           "value": "GET, OPTIONS"
         }
       ]
+    },
+    {
+      "source": "/api/drone-assets",
+      "headers": [
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "https://ivanhoe.wolfrealtime.com"
+        },
+        {
+          "key": "Access-Control-Allow-Methods",
+          "value": "GET, OPTIONS"
+        }
+      ]
     }
   ],
   "crons": [
