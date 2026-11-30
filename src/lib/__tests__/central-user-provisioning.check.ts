@@ -42,6 +42,15 @@ assert.equal(
 assert.equal(
   isWolfEcosystemWorkspaceRecord({
     ...bare,
+    slug: "ivanhoe",
+    enabledModules: [],
+    enabledSubModules: [],
+  }),
+  true,
+);
+assert.equal(
+  isWolfEcosystemWorkspaceRecord({
+    ...bare,
     slug: "interfaceworx",
     enabledModules: ["clients"],
     enabledSubModules: [],
