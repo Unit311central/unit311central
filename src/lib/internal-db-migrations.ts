@@ -9,6 +9,7 @@ import {
   SAAS_COMPETITOR_SEEDS,
 } from "@/lib/competitors-saas-seed";
 import { createSupabaseServiceRoleClient, isSupabaseServiceRoleConfigured } from "@/lib/supabase/server";
+import { WOLF_MISSIONS_INLINE_SQL } from "@/lib/wolf/missions-schema-sql";
 
 export const COMPETITORS_MIGRATION_PATH = "supabase/migrations/007_create_competitors.sql";
 export const COMPETITORS_AFRICA_MIGRATION_PATH =
@@ -751,9 +752,11 @@ export async function ensureWolfMissionsTables(): Promise<void> {
   const ok = await onceEnsured("wolf_missions", async () => {
     if (await tableExistsViaServiceRole("wolf_missions")) return true;
     if (await applyMigrationViaManagementApi(WOLF_MISSIONS_MIGRATION_PATH)) return true;
+    if (await applySqlViaManagementApi(WOLF_MISSIONS_INLINE_SQL, "wolf-missions")) return true;
 
     const viaDb = await withResolvedDatabaseClient(async (client) => {
-      await applyMigration(client, WOLF_MISSIONS_MIGRATION_PATH);
+      await client.query(WOLF_MISSIONS_INLINE_SQL);
+      await client.query(`notify pgrst, 'reload schema'`);
       return true;
     });
     if (viaDb) return true;
