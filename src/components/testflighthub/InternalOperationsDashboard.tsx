@@ -728,6 +728,17 @@ export default function InternalOperationsDashboard({
     }
   }, []);
 
+  const deleteManagedAsset = useCallback(async (assetId: string) => {
+    const response = await fetch(
+      `/api/operations/managed-assets?id=${encodeURIComponent(assetId)}`,
+      { method: "DELETE" },
+    );
+    if (!response.ok) {
+      const payload = (await response.json().catch(() => ({}))) as { error?: string };
+      throw new Error(payload.error || "Failed to delete asset.");
+    }
+  }, []);
+
   useEffect(() => {
     const needsUsers =
       activeView === "assets" ||
@@ -1124,6 +1135,7 @@ export default function InternalOperationsDashboard({
                 onCategoriesChange={setAssetCategories}
                 onLocationsChange={setAssetLocations}
                 onAssetPersist={persistManagedAsset}
+                onAssetDelete={deleteManagedAsset}
               />
             </div>
           )}
@@ -1652,6 +1664,7 @@ export default function InternalOperationsDashboard({
                 onCategoriesChange={setAssetCategories}
                 onLocationsChange={setAssetLocations}
                 onAssetPersist={persistManagedAsset}
+                onAssetDelete={deleteManagedAsset}
               />
             </div>
           )}

@@ -85,6 +85,52 @@ function assetToRow(asset: ManagedAsset, workspaceId: string) {
   };
 }
 
+type ManagedAssetsRow = Record<string, unknown>;
+type ManagedAssetsClient = ReturnType<typeof createTenancyServerClient>;
+
+function normalizeAssetTag(value: unknown) {
+  return String(value ?? "").trim().toLowerCase();
+}
+
+/** Repair legacy duplicate asset tags so every managed asset in a workspace has a unique tag. */
+async function repairDuplicateAssetTags(
+  supabase: ManagedAssetsClient,
+  workspaceId: string,
+  rows: ManagedAssetsRow[],
+) {
+  const seenTags = new Set<string>();
+
+  for (const row of rows) {
+    const payload = (row.payload ?? {}) as Record<string, unknown>;
+    const originalTag = String(payload.assetTag ?? "");
+    const normalizedTag = normalizeAssetTag(originalTag);
+    if (!normalizedTag) continue;
+    if (!seenTags.has(normalizedTag)) {
+      seenTags.add(normalizedTag);
+      continue;
+    }
+
+    let suffix = 2;
+    let newTag = `${originalTag}-${suffix}`;
+    while (seenTags.has(normalizeAssetTag(newTag))) {
+      suffix += 1;
+      newTag = `${originalTag}-${suffix}`;
+    }
+
+    const assetId = String(row.asset_id ?? payload.id ?? "");
+    const nextPayload: Record<string, unknown> = { ...payload, assetTag: newTag };
+    const { error } = await supabase
+      .from("operations_managed_assets")
+      .update({ payload: nextPayload })
+      .eq("workspace_id", workspaceId)
+      .eq("asset_id", assetId);
+    if (error) throw error;
+
+    row.payload = nextPayload;
+    seenTags.add(normalizeAssetTag(newTag));
+  }
+}
+
 export async function listOperationsManagedAssets(scope?: WorkspaceScope): Promise<ManagedAsset[]> {
   return withOperationsManagedAssetsTable(async () => {
     const supabase = requireSupabase();
@@ -95,7 +141,9 @@ export async function listOperationsManagedAssets(scope?: WorkspaceScope): Promi
       .eq("workspace_id", workspaceId)
       .order("updated_at", { ascending: false });
     if (error) throw error;
-    return (data ?? []).map((row) => rowToAsset(row as Record<string, unknown>));
+    const rows = (data ?? []) as ManagedAssetsRow[];
+    await repairDuplicateAssetTags(supabase, workspaceId, rows);
+    return rows.map((row) => rowToAsset(row));
   });
 }
 
@@ -112,7 +160,9 @@ export async function listOperationsManagedAssetsForWorkspaceId(
       .eq("workspace_id", workspaceId)
       .order("updated_at", { ascending: false });
     if (error) throw error;
-    return (data ?? []).map((row) => rowToAsset(row as Record<string, unknown>));
+    const rows = (data ?? []) as ManagedAssetsRow[];
+    await repairDuplicateAssetTags(supabase, workspaceId, rows);
+    return rows.map((row) => rowToAsset(row));
   });
 }
 
@@ -127,6 +177,25 @@ export async function upsertOperationsManagedAsset(
 
   if (row.business === "wolf" && !row.wolf_asset_type) {
     throw new Error("WOLF assets require a WOLF Asset Type (Internal or Client).");
+  }
+
+  const incomingTag = normalizeAssetTag(asset.assetTag);
+  const { data: existingRows, error: existingError } = await supabase
+    .from("operations_managed_assets")
+    .select("asset_id,payload")
+    .eq("workspace_id", workspaceId);
+  if (existingError) throw existingError;
+
+  if (incomingTag) {
+    for (const existingRow of existingRows ?? []) {
+      const existing = existingRow as ManagedAssetsRow;
+      const existingAssetId = String(existing.asset_id ?? "");
+      if (existingAssetId === row.asset_id) continue;
+      const existingPayload = (existing.payload ?? {}) as Record<string, unknown>;
+      if (normalizeAssetTag(existingPayload.assetTag) === incomingTag) {
+        throw new Error(`An asset with tag "${asset.assetTag}" already exists.`);
+      }
+    }
   }
 
   const { data, error } = await supabase

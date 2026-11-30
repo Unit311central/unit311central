@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Pencil, Plus, Search, X } from "lucide-react";
+import { Pencil, Plus, Search, Trash2, X } from "lucide-react";
 
 import {
   ASSET_BUSINESS_LABELS,
@@ -50,6 +50,8 @@ type AssetManagementWorkspaceProps = {
   onLocationsChange?: (locations: string[]) => void;
   /** Persist a created/updated asset (e.g. Unit311 DB upsert). */
   onAssetPersist?: (asset: ManagedAsset) => void | Promise<void>;
+  /** Delete an asset from the backing registry. */
+  onAssetDelete?: (assetId: string) => void | Promise<void>;
 };
 
 type AddAssetFormState = {
@@ -269,6 +271,7 @@ export default function AssetManagementWorkspace({
   onCategoriesChange,
   onLocationsChange,
   onAssetPersist,
+  onAssetDelete,
 }: AssetManagementWorkspaceProps) {
   const { showDetail, openDetail, closeDetail } = useMobileDetailPanel();
   const [assetSearchQuery, setAssetSearchQuery] = useState("");
@@ -278,6 +281,9 @@ export default function AssetManagementWorkspace({
     typeof window !== "undefined" && isBrowserGreenDesertSurface();
   const [addForm, setAddForm] = useState<AddAssetFormState | null>(null);
   const [addFormError, setAddFormError] = useState("");
+  const [assetError, setAssetError] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<ManagedAsset | null>(null);
+  const [deleteError, setDeleteError] = useState("");
   const [saving, setSaving] = useState(false);
 
   const displayCategories = useMemo(
@@ -292,6 +298,16 @@ export default function AssetManagementWorkspace({
     const found = assets.find((asset) => asset.id === selectedAssetId) ?? assets[0];
     return found ? applyDefaultAssetOwnership(found) : undefined;
   }, [assets, selectedAssetId]);
+
+  function duplicateTagOwner(tag: string, currentAssetId?: string) {
+    const normalizedTag = tag.trim().toLowerCase();
+    if (!normalizedTag) return undefined;
+    return assets.find(
+      (asset) =>
+        asset.id !== currentAssetId &&
+        String(asset.assetTag ?? "").trim().toLowerCase() === normalizedTag,
+    );
+  }
 
   const filteredAssets = useMemo(() => {
     const query = assetSearchQuery.trim().toLowerCase();
@@ -345,14 +361,22 @@ export default function AssetManagementWorkspace({
 
   async function persistAsset(asset: ManagedAsset) {
     if (!onAssetPersist) return;
-    await onAssetPersist(stripWolfClassificationForUnit311(applyDefaultAssetOwnership(asset)));
+    setAssetError("");
+    try {
+      await onAssetPersist(stripWolfClassificationForUnit311(applyDefaultAssetOwnership(asset)));
+    } catch (error) {
+      setAssetError(error instanceof Error ? error.message : "Failed to save asset.");
+      throw error;
+    }
   }
 
   function updateAsset(updated: ManagedAsset, options?: { persist?: boolean }) {
     const normalized = stripWolfClassificationForUnit311(applyDefaultAssetOwnership(updated));
     onAssetsChange(assets.map((asset) => (asset.id === normalized.id ? normalized : asset)));
     if (options?.persist !== false) {
-      void persistAsset(normalized);
+      void persistAsset(normalized).catch(() => {
+        // Error is surfaced in assetError above.
+      });
     }
   }
 
@@ -467,6 +491,12 @@ export default function AssetManagementWorkspace({
       setAddFormError("Select a WOLF Asset Type for this smartphone.");
       return;
     }
+    const requestedTag = isSmartphoneAddForm ? smartphoneAddAssetTag : addForm.assetTag.trim();
+    const duplicate = duplicateTagOwner(requestedTag);
+    if (duplicate) {
+      setAddFormError(`An asset with tag "${requestedTag}" already exists.`);
+      return;
+    }
     setSaving(true);
     setAddFormError("");
     try {
@@ -531,6 +561,19 @@ export default function AssetManagementWorkspace({
 
   function patchSelected(patch: Partial<ManagedAsset>) {
     if (!selectedAsset) return;
+    if (patch.assetTag !== undefined) {
+      const tag = patch.assetTag.trim();
+      if (!tag) {
+        setAssetError("Asset tag is required.");
+        return;
+      }
+      const duplicate = duplicateTagOwner(tag, selectedAsset.id);
+      if (duplicate) {
+        setAssetError(`An asset with tag "${tag}" already exists.`);
+        return;
+      }
+    }
+    setAssetError("");
     let next: ManagedAsset = { ...selectedAsset, ...patch };
     if (patch.business === "unit311") {
       next.wolfAssetType = null;
@@ -550,6 +593,32 @@ export default function AssetManagementWorkspace({
     }
     next = stripWolfClassificationForUnit311(applyDefaultAssetOwnership(next));
     updateAsset(next);
+  }
+
+  function requestDeleteAsset(asset: ManagedAsset) {
+    setAssetError("");
+    setDeleteError("");
+    setDeleteTarget(asset);
+  }
+
+  async function confirmDeleteAsset() {
+    if (!deleteTarget || !onAssetDelete || saving) return;
+    setSaving(true);
+    setDeleteError("");
+    try {
+      await onAssetDelete(deleteTarget.id);
+      const remaining = assets.filter((asset) => asset.id !== deleteTarget.id);
+      onAssetsChange(remaining);
+      if (selectedAssetId === deleteTarget.id) {
+        onSelectAsset(remaining[0]?.id ?? "");
+      }
+      setDeleteTarget(null);
+      closeDetail();
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : "Failed to delete asset.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   const clientOptions = clients.map((client) => ({
@@ -660,6 +729,7 @@ export default function AssetManagementWorkspace({
               </p>
             </div>
           </div>
+          {assetError ? <p className="mt-2 text-xs text-amber-200">{assetError}</p> : null}
 
           <ul className="mt-4 min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
             {filteredAssets.length === 0 ? (
@@ -679,43 +749,70 @@ export default function AssetManagementWorkspace({
 
                 return (
                   <li key={normalized.id}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onSelectAsset(normalized.id);
-                        openDetail();
-                      }}
-                      className={cn(
-                        "w-full rounded-xl border px-4 py-3 text-left transition-colors",
-                        selected
-                          ? "border-sky-400/40 bg-sky-500/10 shadow-[inset_0_0_0_1px_rgba(56,189,248,0.15)]"
-                          : "border-white/10 bg-white/[0.03] hover:border-white/20 hover:bg-white/[0.05]",
-                      )}
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <p className="font-mono text-sm font-semibold text-white">{normalized.assetTag}</p>
-                          <p className="mt-1 text-xs text-white/45">
-                            {normalizeAssetCategoryLabel(normalized.category)} · {normalized.location}
-                          </p>
-                          <p className="mt-0.5 text-[11px] text-white/35">
-                            {normalized.model} · {clientName}
-                          </p>
-                          <p className="mt-0.5 text-[11px] text-white/35">Assigned to {assignedTo}</p>
-                          <p className="mt-0.5 text-[11px] text-sky-300/70">
-                            {ownershipBadge(normalized, clients)}
-                          </p>
+                    <div className="flex items-stretch gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectAsset(normalized.id);
+                          openDetail();
+                        }}
+                        className={cn(
+                          "min-w-0 flex-1 rounded-xl border px-4 py-3 text-left transition-colors",
+                          selected
+                            ? "border-sky-400/40 bg-sky-500/10 shadow-[inset_0_0_0_1px_rgba(56,189,248,0.15)]"
+                            : "border-white/10 bg-white/[0.03] hover:border-white/20 hover:bg-white/[0.05]",
+                        )}
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="truncate font-mono text-sm font-semibold text-white">
+                              {normalized.assetTag}
+                            </p>
+                            <p className="mt-1 text-xs text-white/45">
+                              {normalizeAssetCategoryLabel(normalized.category)} · {normalized.location}
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-white/35">
+                              {normalized.model} · {clientName}
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-white/35">Assigned to {assignedTo}</p>
+                            <p className="mt-0.5 text-[11px] text-sky-300/70">
+                              {ownershipBadge(normalized, clients)}
+                            </p>
+                          </div>
+                          <span
+                            className={cn(
+                              "shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.12em]",
+                              assetStatusClass(normalized.operationalStatus),
+                            )}
+                          >
+                            {normalized.operationalStatus}
+                          </span>
                         </div>
-                        <span
-                          className={cn(
-                            "rounded-full border px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.12em]",
-                            assetStatusClass(normalized.operationalStatus),
-                          )}
+                      </button>
+                      <div className="flex w-9 shrink-0 flex-col justify-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectAsset(normalized.id);
+                            openDetail();
+                          }}
+                          aria-label={`Edit ${normalized.assetTag}`}
+                          title="Edit asset"
+                          className="inline-flex h-7 w-9 items-center justify-center rounded-lg border border-white/10 text-white/55 transition-colors hover:border-sky-400/50 hover:bg-sky-500/10 hover:text-sky-300"
                         >
-                          {normalized.operationalStatus}
-                        </span>
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => requestDeleteAsset(normalized)}
+                          aria-label={`Delete ${normalized.assetTag}`}
+                          title="Delete asset"
+                          className="inline-flex h-7 w-9 items-center justify-center rounded-lg border border-white/10 text-white/55 transition-colors hover:border-rose-400/50 hover:bg-rose-500/10 hover:text-rose-300"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
                       </div>
-                    </button>
+                    </div>
                   </li>
                 );
               })
@@ -741,14 +838,26 @@ export default function AssetManagementWorkspace({
                   {ownershipBadge(selectedAsset, clients)}
                 </p>
               </div>
-              <span
-                className={cn(
-                  "rounded-full border px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.14em]",
-                  assetStatusClass(selectedAsset.operationalStatus),
-                )}
-              >
-                {selectedAsset.operationalStatus}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={cn(
+                    "rounded-full border px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.14em]",
+                    assetStatusClass(selectedAsset.operationalStatus),
+                  )}
+                >
+                  {selectedAsset.operationalStatus}
+                </span>
+                {onAssetDelete ? (
+                  <button
+                    type="button"
+                    onClick={() => requestDeleteAsset(selectedAsset)}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-rose-400/40 bg-rose-500/10 px-2.5 text-[11px] font-semibold text-rose-300 transition-colors hover:bg-rose-500/20"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete
+                  </button>
+                ) : null}
+              </div>
             </div>
 
             <div className="mt-6 grid gap-4 sm:grid-cols-2">
@@ -1093,6 +1202,52 @@ export default function AssetManagementWorkspace({
         ) : null
         }
       />
+
+      {deleteTarget ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-white/15 bg-[#0b1524] p-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-semibold text-white">Delete asset?</h2>
+                <p className="mt-1 text-xs text-white/50">
+                  This permanently removes the asset from the registry.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                disabled={saving}
+                aria-label="Close delete dialog"
+                className="rounded-lg p-1 text-white/45 hover:bg-white/5 hover:text-white disabled:opacity-40"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="mt-4 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 font-mono text-sm text-white">
+              {deleteTarget.assetTag}
+            </p>
+            {deleteError ? <p className="mt-2 text-xs text-rose-300">{deleteError}</p> : null}
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                disabled={saving}
+                className="rounded-xl border border-white/15 px-3 py-2 text-xs font-semibold text-white/70 hover:bg-white/5 disabled:opacity-40"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmDeleteAsset()}
+                disabled={saving}
+                className="rounded-xl border border-rose-400/50 bg-rose-500/20 px-3 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/30 disabled:opacity-50"
+              >
+                {saving ? "Deleting…" : "Delete asset"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {addForm ? (
         <AddAssetModal title="Add Asset" onClose={() => setAddForm(null)}>
