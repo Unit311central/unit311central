@@ -740,6 +740,30 @@ export async function withResolvedDatabaseClient<T>(
   return null;
 }
 
+export const WOLF_MISSIONS_MIGRATION_PATH = "supabase/migrations/238_wolf_missions.sql";
+
+/**
+ * Ensure WOLF Mission Planner tables exist. Applies migration 238 on first use
+ * via the Supabase Management API (or a direct Postgres connection when no
+ * access token is configured). Process-local memoised.
+ */
+export async function ensureWolfMissionsTables(): Promise<void> {
+  const ok = await onceEnsured("wolf_missions", async () => {
+    if (await tableExistsViaServiceRole("wolf_missions")) return true;
+    if (await applyMigrationViaManagementApi(WOLF_MISSIONS_MIGRATION_PATH)) return true;
+
+    const viaDb = await withResolvedDatabaseClient(async (client) => {
+      await applyMigration(client, WOLF_MISSIONS_MIGRATION_PATH);
+      return true;
+    });
+    if (viaDb) return true;
+
+    return (await tableExistsViaServiceRole("wolf_missions")) === true;
+  });
+
+  if (!ok) throw new Error("Mission storage is not available.");
+}
+
 function getSupabaseProjectRef() {
   if (process.env.SUPABASE_PROJECT_REF) return process.env.SUPABASE_PROJECT_REF;
   const url = process.env.SUPABASE_URL;

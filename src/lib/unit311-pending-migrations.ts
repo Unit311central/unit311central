@@ -156,6 +156,7 @@ export const UNIT311_PENDING_MIGRATIONS = [
   "supabase/migrations/235_wolf_customer_workspace_ivanhoe.sql",
   "supabase/migrations/236_wolf_guards.sql",
   "supabase/migrations/237_ivanhoe_guard_tools_enablement.sql",
+  "supabase/migrations/238_wolf_missions.sql",
 ] as const;
 
 export const SALES_MANAGEMENT_FOUNDATION_MIGRATION =
