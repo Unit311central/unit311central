@@ -1,0 +1,142 @@
+import "server-only";
+
+import { isSmartphoneAsset, type ManagedAsset } from "@/lib/asset-management-data";
+import { listOperationsManagedAssetsForWorkspaceId } from "@/lib/operations-managed-assets-service";
+import { getWorkspaceAdminRecord } from "@/lib/platform-workspaces/workspace-admin-service";
+import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
+import { isSupabaseConfigured } from "@/lib/supabase/server";
+import { INTERNAL_WORKSPACE_SLUG } from "@/lib/workspace-host";
+import { findWorkspaceBySlug } from "@/lib/workspace-host";
+import { workspaceSlugHintsFromCompanyName } from "@/lib/wolf/wolf-workspace-discovery";
+
+function hostFromAbsoluteUrl(value: string | null | undefined): string | null {
+  if (!value) return null;
+  try {
+    const host = new URL(value).host;
+    return host.split(":")[0]?.toLowerCase() ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function slugHintsForWorkspace(input: {
+  slug: string;
+  name: string;
+  companyName: string;
+}): Set<string> {
+  const hints = new Set<string>();
+  const slug = input.slug.trim().toLowerCase();
+  if (slug) hints.add(slug);
+  for (const hint of workspaceSlugHintsFromCompanyName(input.companyName || input.name)) {
+    hints.add(hint);
+  }
+  for (const hint of workspaceSlugHintsFromCompanyName(input.name)) {
+    hints.add(hint);
+  }
+  return hints;
+}
+
+async function resolveWolfClientIdsForCustomerWorkspace(input: {
+  slug: string;
+  name: string;
+  companyName: string;
+}): Promise<Set<string>> {
+  const ids = new Set<string>();
+  if (!isSupabaseConfigured()) return ids;
+
+  const supabase = createSupabaseServiceRoleClient();
+  const { data, error } = await supabase
+    .from("internal_clients")
+    .select("id, company_name, platform_subdomain, platform_url")
+    .eq("client_type", "wolf");
+
+  if (error) {
+    throw new Error(error.message || "Failed to load WOLF clients.");
+  }
+
+  const workspaceHints = slugHintsForWorkspace(input);
+  const workspaceCompany = (input.companyName || input.name).trim().toLowerCase();
+
+  for (const row of data ?? []) {
+    const clientId = String(row.id ?? "").trim();
+    if (!clientId) continue;
+
+    const companyName = String(row.company_name ?? "").trim().toLowerCase();
+    if (workspaceCompany && companyName === workspaceCompany) {
+      ids.add(clientId);
+    }
+
+    const subdomain = String(row.platform_subdomain ?? "").trim().toLowerCase();
+    if (subdomain && workspaceHints.has(subdomain)) {
+      ids.add(clientId);
+    }
+
+    const host = hostFromAbsoluteUrl(String(row.platform_url ?? ""));
+    if (host) {
+      const hostSlug = host.split(".")[0];
+      if (hostSlug && workspaceHints.has(hostSlug)) {
+        ids.add(clientId);
+      }
+    }
+
+    for (const hint of workspaceSlugHintsFromCompanyName(String(row.company_name ?? ""))) {
+      if (workspaceHints.has(hint)) {
+        ids.add(clientId);
+      }
+    }
+  }
+
+  return ids;
+}
+
+export async function listGuardSmartphoneAssetsForCustomerWorkspace(workspaceId: string): Promise<{
+  assets: ManagedAsset[];
+  clientIds: string[];
+}> {
+  const customerRecord = await getWorkspaceAdminRecord(workspaceId);
+  if (!customerRecord) {
+    throw new Error("Workspace not found.");
+  }
+
+  const centralWorkspace = await findWorkspaceBySlug(INTERNAL_WORKSPACE_SLUG);
+  if (!centralWorkspace) {
+    throw new Error("Unit311 Central workspace is unavailable.");
+  }
+
+  const clientIds = await resolveWolfClientIdsForCustomerWorkspace({
+    slug: customerRecord.slug,
+    name: customerRecord.name,
+    companyName: customerRecord.companyName || customerRecord.name,
+  });
+
+  const centralAssets = await listOperationsManagedAssetsForWorkspaceId(centralWorkspace.id);
+  const workspaceHints = slugHintsForWorkspace({
+    slug: customerRecord.slug,
+    name: customerRecord.name,
+    companyName: customerRecord.companyName || customerRecord.name,
+  });
+  const companyCompact = (customerRecord.companyName || customerRecord.name)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "");
+
+  const assets = centralAssets.filter((asset) => {
+    if (!isSmartphoneAsset(asset)) return false;
+    if (asset.business !== "wolf" || asset.wolfAssetType !== "client") return false;
+
+    if (asset.assignedClientId && clientIds.has(asset.assignedClientId)) return true;
+
+    const tag = asset.assetTag.toLowerCase();
+    const tagCompact = tag.replace(/[^a-z0-9]+/g, "");
+
+    if (companyCompact && tagCompact.includes(companyCompact)) return true;
+
+    for (const hint of workspaceHints) {
+      const hintCompact = hint.replace(/-/g, "");
+      if (hintCompact && tagCompact.includes(hintCompact)) return true;
+    }
+
+    return false;
+  });
+
+  return { assets, clientIds: [...clientIds] };
+}

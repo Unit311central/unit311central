@@ -23,6 +23,7 @@ import {
   requestTargetsWolfSentinel,
 } from "@/lib/wolf/wolf-sentinel";
 import { resolveTalantonSlugFromHost } from "@/lib/talanton-surface";
+import { parseWolfRealtimeCustomerSlug } from "@/lib/wolf/wolf-realtime-surface";
 import {
   INTERNAL_WORKSPACE_SLUG,
   findWorkspaceById,
@@ -108,6 +109,9 @@ function resolveCustomerHostSlug(
   }
   const fromHost = parseClientPlatformSubdomainSafe(host);
   if (fromHost) return fromHost;
+
+  const wolfRealtimeSlug = parseWolfRealtimeCustomerSlug(host);
+  if (wolfRealtimeSlug) return wolfRealtimeSlug;
 
   const headerSlug = requestHeaders.get("x-unit311-workspace-slug")?.trim().toLowerCase() || null;
   if (!headerSlug) return null;
