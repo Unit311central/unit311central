@@ -239,6 +239,27 @@ function augmentFundraisingCatalogueSubModules(
   });
 }
 
+function augmentToolsCatalogueSubModules(
+  entries: WorkspaceModuleCatalogueEntry[],
+): WorkspaceModuleCatalogueEntry[] {
+  return entries.map((entry) => {
+    if (entry.id !== "tools") return entry;
+    if (entry.subModules.some((sub) => sub.viewId === "wolf-guard-directory")) return entry;
+    return {
+      ...entry,
+      subModules: [
+        ...entry.subModules,
+        {
+          id: "wolf-guard-directory",
+          label: "Guard Directory",
+          viewId: "wolf-guard-directory",
+          moduleKeys: ["users"],
+        },
+      ],
+    };
+  });
+}
+
 function augmentIntelligenceCatalogueSubModules(
   entries: WorkspaceModuleCatalogueEntry[],
 ): WorkspaceModuleCatalogueEntry[] {
@@ -295,7 +316,9 @@ function buildWorkspaceModuleCatalogue(): WorkspaceModuleCatalogueEntry[] {
       moduleKeys: moduleKeysForView(leaf.viewId, spec.id),
     })),
   }));
-  return augmentIntelligenceCatalogueSubModules(augmentFundraisingCatalogueSubModules(base));
+  return augmentToolsCatalogueSubModules(
+    augmentIntelligenceCatalogueSubModules(augmentFundraisingCatalogueSubModules(base)),
+  );
 }
 
 export const WORKSPACE_MODULE_CATALOGUE: readonly WorkspaceModuleCatalogueEntry[] =

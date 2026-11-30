@@ -333,6 +333,7 @@ import {
   WolfTestGroundWorkspace,
   WolfGroundWebRtcWorkspace,
   WolfPhoneLinkWorkspace,
+  WolfGuardDirectoryWorkspace,
   WolfVeterinaryConnectionWorkspace,
   WolfCourseResponsesWorkspace,
   WolfPlantationChallengeWorkspace,
@@ -1696,6 +1697,7 @@ export default function InternalOperationsDashboard({
           {activeView === "wolf-test-ground" && <WolfTestGroundWorkspace />}
           {activeView === "wolf-ground-webrtc" && <WolfGroundWebRtcWorkspace />}
           {activeView === "wolf-phone-link" && <WolfPhoneLinkWorkspace />}
+          {activeView === "wolf-guard-directory" && <WolfGuardDirectoryWorkspace />}
           {activeView === "wolf-veterinary-connection" && <WolfVeterinaryConnectionWorkspace />}
           {(activeView === "wolf-course-overview" || activeView === "wolf-course-details") && (
             <WolfCourseResponsesWorkspace view={activeView} />
