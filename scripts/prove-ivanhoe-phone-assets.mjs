@@ -21,6 +21,9 @@ for (const url of urls) {
   if (url.includes("unit311central.com") && (!res.ok || assets.length < 1)) {
     failed = true;
   }
+  if (url.includes("wolfrealtime.com") && (!res.ok || assets.length < 1)) {
+    failed = true;
+  }
 }
 if (failed) process.exit(1);
-console.log("ok — Unit311 Ivanhoe phone registry is live.");
+console.log("ok — Ivanhoe phone registry is live on Unit311 and Wolf Realtime.");

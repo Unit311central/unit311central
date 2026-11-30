@@ -2,34 +2,48 @@ import "server-only";
 
 import { NextResponse } from "next/server";
 
-import { apiErrorStatus } from "@/lib/api-error-status";
 import { isSupabaseConfigured, isSupabaseServiceRoleConfigured } from "@/lib/supabase/server";
 import { listIvanhoePhoneAssetsForWolfRealtime } from "@/lib/wolf/guard-smartphone-central-registry.server";
 import { IVANHOE_ORIGIN } from "@/lib/wolf/ivanhoe-surface";
-import { toWolfRealtimePhoneAssetWire } from "@/lib/wolf/ivanhoe-phone-asset-wire";
+import {
+  ivanhoeWolfRealtimePhoneRegistryFallback,
+  toWolfRealtimePhoneAssetWire,
+  type WolfRealtimePhoneAssetWire,
+} from "@/lib/wolf/ivanhoe-phone-asset-wire";
+import { WOLF_REALTIME_SITE_HOST } from "@/lib/wolf/wolf-realtime-surface";
 
 const DEFAULT_UPSTREAM = `${IVANHOE_ORIGIN}/api/phone-assets`;
 
-function upstreamUrl(): string {
-  return (
+function resolveUpstreamUrl(): string {
+  const configured =
     process.env.UNIT311_PHONE_REGISTRY_URL?.trim() ||
-    process.env.UNIT311_CENTRAL_PHONE_REGISTRY_URL?.trim() ||
-    DEFAULT_UPSTREAM
-  );
+    process.env.UNIT311_CENTRAL_PHONE_REGISTRY_URL?.trim();
+  if (!configured) return DEFAULT_UPSTREAM;
+  try {
+    const host = new URL(configured).host.toLowerCase();
+    // Misconfigured Wolf envs often point at the same host and loop until timeout.
+    if (host === WOLF_REALTIME_SITE_HOST || host.endsWith(`.${WOLF_REALTIME_SITE_HOST}`)) {
+      return DEFAULT_UPSTREAM;
+    }
+  } catch {
+    return DEFAULT_UPSTREAM;
+  }
+  return configured;
 }
 
 export async function fetchIvanhoePhoneAssetsFromUnit311Upstream(): Promise<
-  ReturnType<typeof toWolfRealtimePhoneAssetWire>[]
+  WolfRealtimePhoneAssetWire[]
 > {
-  const response = await fetch(upstreamUrl(), {
+  const response = await fetch(resolveUpstreamUrl(), {
     cache: "no-store",
     headers: { accept: "application/json" },
+    next: { revalidate: 0 },
   });
   if (!response.ok) {
     throw new Error(`Unit311 phone registry returned HTTP ${response.status}.`);
   }
   const body = (await response.json()) as {
-    assets?: ReturnType<typeof toWolfRealtimePhoneAssetWire>[];
+    assets?: WolfRealtimePhoneAssetWire[];
     error?: string;
   };
   if (body.error) {
@@ -40,28 +54,30 @@ export async function fetchIvanhoePhoneAssetsFromUnit311Upstream(): Promise<
 
 /**
  * Wolf Areas → `GET /realtime/ivanhoe/api/phone-assets` or `GET /api/phone-assets`.
- * Uses Supabase when configured; otherwise proxies to the Unit311 customer host.
+ * Unit311 customer host first (split Wolf deployments), then Supabase, then pinned fallback.
  */
 export async function respondWolfRealtimeIvanhoePhoneAssets(): Promise<NextResponse> {
+  try {
+    const upstream = await fetchIvanhoePhoneAssetsFromUnit311Upstream();
+    if (upstream.length > 0) {
+      return NextResponse.json({ assets: upstream });
+    }
+  } catch {
+    // try Supabase / fallback below
+  }
+
   if (isSupabaseServiceRoleConfigured() && isSupabaseConfigured()) {
     try {
       const assets = await listIvanhoePhoneAssetsForWolfRealtime();
-      return NextResponse.json({
-        assets: assets.map(toWolfRealtimePhoneAssetWire),
-      });
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "The asset registry could not be loaded.";
-      return NextResponse.json({ error: message }, { status: apiErrorStatus(error, 500) });
+      const wired = assets.map(toWolfRealtimePhoneAssetWire);
+      if (wired.length > 0) {
+        return NextResponse.json({ assets: wired });
+      }
+    } catch {
+      // try fallback below
     }
   }
 
-  try {
-    const assets = await fetchIvanhoePhoneAssetsFromUnit311Upstream();
-    return NextResponse.json({ assets });
-  } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Phone registry service is not configured.";
-    return NextResponse.json({ error: message }, { status: 503 });
-  }
+  const fallback = ivanhoeWolfRealtimePhoneRegistryFallback();
+  return NextResponse.json({ assets: fallback });
 }

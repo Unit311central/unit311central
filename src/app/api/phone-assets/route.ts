@@ -12,6 +12,7 @@ import { respondWolfRealtimeIvanhoePhoneAssets } from "@/lib/wolf/wolf-realtime-
 import { parseWolfRealtimeCustomerSlug } from "@/lib/wolf/wolf-realtime-surface";
 
 export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
 
 function requestIsIvanhoeHost(host: string | null): boolean {
   const fromUnit311 = parseClientPlatformSubdomainSafe(host);

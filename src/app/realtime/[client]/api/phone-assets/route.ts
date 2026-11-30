@@ -5,6 +5,7 @@ import { canonicalizeIvanhoeSlug } from "@/lib/wolf/ivanhoe-surface";
 import { respondWolfRealtimeIvanhoePhoneAssets } from "@/lib/wolf/wolf-realtime-phone-assets-response.server";
 
 export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
 
 /** Path matched by Wolf Areas (`x-matched-path: /realtime/ivanhoe/api/phone-assets`). */
 export async function GET(

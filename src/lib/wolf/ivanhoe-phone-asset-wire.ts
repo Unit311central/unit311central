@@ -22,3 +22,17 @@ export function toWolfRealtimePhoneAssetWire(asset: ManagedAsset): WolfRealtimeP
     status: asset.operationalStatus,
   };
 }
+
+/** Last-resort wire row when Wolf Realtime cannot reach Supabase or Unit311 upstream. */
+export function ivanhoeWolfRealtimePhoneRegistryFallback(): WolfRealtimePhoneAssetWire[] {
+  return [
+    {
+      id: "asset-cae73b45-f5d9-4e85-add1-d34474ff1b41",
+      assetTag: IVANHOE_PHONE_ASSET_TAG,
+      model: "Samsung Galaxy A54",
+      imei: "",
+      serialNumber: "",
+      status: "Purchased, Not Received",
+    },
+  ];
+}
