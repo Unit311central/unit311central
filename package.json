@@ -106,6 +106,7 @@
     "prove:saec-demo-accounts": "node scripts/prove-saec-demo-accounts.mjs",
     "prove:saec-complete-demo": "node scripts/prove-saec-complete-demo.mjs",
     "prove:wolf-estate-map": "node --import tsx src/lib/wolf/__tests__/wolf-estate-map.check.ts && node scripts/prove-wolf-estate-map.mjs",
+    "prove:ivanhoe-phone-assets": "node scripts/prove-ivanhoe-phone-assets.mjs",
     "prove:wolf-model-testing-arch": "node --import tsx src/lib/__tests__/wolf-model-testing-arch.check.ts",
     "prove:wolf-mission2-model-testing-arch": "node --import tsx src/lib/__tests__/wolf-mission2-model-testing-arch.check.ts",
     "prove:wolf-information-repository-architecture": "node --import tsx src/lib/__tests__/wolf-information-repository-architecture.check.ts",

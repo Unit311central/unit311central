@@ -1,0 +1,9 @@
+{
+  "comment": "Merge this rewrites block into the Wolf Areas Vercel project vercel.json, then redeploy.",
+  "rewrites": [
+    {
+      "source": "/api/phone-assets",
+      "destination": "https://ivanhoe.unit311central.com/api/phone-assets"
+    }
+  ]
+}

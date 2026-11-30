@@ -5,6 +5,21 @@
   "env": {
     "NEXT_PUBLIC_SAEC_DISCOVERY_REQUIRE_AUTH": "true"
   },
+  "headers": [
+    {
+      "source": "/api/phone-assets",
+      "headers": [
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "https://ivanhoe.wolfrealtime.com"
+        },
+        {
+          "key": "Access-Control-Allow-Methods",
+          "value": "GET, OPTIONS"
+        }
+      ]
+    }
+  ],
   "crons": [
     {
       "path": "/api/cron/founder-session-reminders",
