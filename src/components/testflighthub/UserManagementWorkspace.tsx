@@ -27,6 +27,7 @@ import {
   defaultAllowedViewsForRoles,
   defaultHomeTilesForRoles,
 } from "@/lib/access-presets";
+import type { WolfProvisioningWorkspaceOption } from "@/lib/central-user-provisioning";
 
 async function readApiJson<T>(response: Response): Promise<T> {
   const text = await response.text();
@@ -69,6 +70,10 @@ export default function UserManagementWorkspace({ onUsersChange }: UserManagemen
   const snapshottedIdRef = useRef<string | null>(null);
   const { showDetail, openDetail, closeDetail } = useMobileDetailPanel();
   const [wizardOpen, setWizardOpen] = useState<"create" | "edit" | null>(null);
+  const [provisioningContextSupport, setProvisioningContextSupport] = useState<{
+    supportsContextSelection: boolean;
+    wolfWorkspaces: WolfProvisioningWorkspaceOption[];
+  }>({ supportsContextSelection: false, wolfWorkspaces: [] });
   const [checkedUserIds, setCheckedUserIds] = useState<Set<string>>(() => new Set());
   const [actorUserId, setActorUserId] = useState<string | null>(null);
 
@@ -219,6 +224,21 @@ export default function UserManagementWorkspace({ onUsersChange }: UserManagemen
   }
 
   async function handleAddUser() {
+    try {
+      const response = await fetch("/api/users/provisioning-context", { cache: "no-store" });
+      const data = await readApiJson<{
+        supportsContextSelection?: boolean;
+        wolfWorkspaces?: WolfProvisioningWorkspaceOption[];
+      }>(response);
+      if (response.ok) {
+        setProvisioningContextSupport({
+          supportsContextSelection: Boolean(data.supportsContextSelection),
+          wolfWorkspaces: data.wolfWorkspaces ?? [],
+        });
+      }
+    } catch {
+      setProvisioningContextSupport({ supportsContextSelection: false, wolfWorkspaces: [] });
+    }
     setWizardOpen("create");
   }
 
@@ -239,6 +259,8 @@ export default function UserManagementWorkspace({ onUsersChange }: UserManagemen
     password?: string;
     allowedViews: NonNullable<ManagedUser["allowedViews"]>;
     dashboardPrefs: NonNullable<ManagedUser["dashboardPrefs"]>;
+    provisioningContext?: "unit311central" | "wolf";
+    targetWorkspaceId?: string | null;
   }) {
     setBusy(true);
     setError(null);
@@ -444,6 +466,10 @@ export default function UserManagementWorkspace({ onUsersChange }: UserManagemen
           mode={wizardOpen}
           initial={wizardOpen === "edit" ? selectedUser : null}
           busy={busy}
+          supportsContextSelection={
+            wizardOpen === "create" && provisioningContextSupport.supportsContextSelection
+          }
+          wolfWorkspaces={provisioningContextSupport.wolfWorkspaces}
           onClose={() => setWizardOpen(null)}
           onSubmit={handleWizardSubmit}
         />

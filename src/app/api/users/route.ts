@@ -22,7 +22,13 @@ import { isSupabaseConfigured } from "@/lib/supabase/server";
 import { isDemoApiRequest } from "@/lib/demo/demo-request";
 import { listDemoWorkspaceUsers } from "@/lib/demo/demo-users-service";
 import { isDemoWorkspaceSlug } from "@/lib/demo/read-only";
+import {
+  isWolfEcosystemWorkspaceRecord,
+  supportsCentralUserProvisioningContext,
+  type UserProvisioningContext,
+} from "@/lib/central-user-provisioning";
 import { usesWorkspaceTenantUserManagement } from "@/lib/customer-workspace-surface";
+import { getWorkspaceAdminRecord } from "@/lib/platform-workspaces/workspace-admin-service";
 
 export const dynamic = "force-dynamic";
 
@@ -88,6 +94,8 @@ export async function POST(request: NextRequest) {
       allowedViews?: InternalOperationsView[] | null;
       dashboardPrefs?: UserDashboardPrefs | null;
       password?: string;
+      provisioningContext?: UserProvisioningContext;
+      targetWorkspaceId?: string;
     };
 
     if (!body.fullName?.trim() || !(body.username?.trim() || body.email?.trim())) {
@@ -95,6 +103,54 @@ export async function POST(request: NextRequest) {
         { error: "Full name and email/username are required" },
         { status: 400 },
       );
+    }
+
+    const centralProvisioner = supportsCentralUserProvisioningContext(
+      auth.workspace.slug,
+      auth.session.username,
+    );
+
+    if (
+      centralProvisioner &&
+      body.provisioningContext === "wolf"
+    ) {
+      const targetWorkspaceId = body.targetWorkspaceId?.trim();
+      if (!targetWorkspaceId) {
+        return NextResponse.json(
+          { error: "Select a WOLF workspace before creating this user." },
+          { status: 400 },
+        );
+      }
+      const workspaceRecord = await getWorkspaceAdminRecord(targetWorkspaceId);
+      if (!workspaceRecord || !isWolfEcosystemWorkspaceRecord(workspaceRecord)) {
+        return NextResponse.json(
+          { error: "The selected WOLF workspace is invalid or unavailable." },
+          { status: 400 },
+        );
+      }
+      const result = await createWorkspaceTenantUser(
+        targetWorkspaceId,
+        workspaceRecord.companyName || workspaceRecord.name,
+        {
+          operatorLabel: body.operatorLabel,
+          fullName: body.fullName,
+          username: (body.username || body.email)!,
+          email: body.email,
+          phone: body.phone,
+          role: body.role as UserRole | undefined,
+          roles: body.roles as UserRole[] | undefined,
+          department: body.department as UserDepartment | undefined,
+          departments: body.departments as UserDepartment[] | undefined,
+          status: body.status as UserStatus | undefined,
+          region: body.region,
+          licenseId: body.licenseId,
+          notes: body.notes,
+          allowedViews: body.allowedViews,
+          dashboardPrefs: body.dashboardPrefs,
+          password: body.password,
+        },
+      );
+      return NextResponse.json({ user: result.user, temporaryPassword: result.temporaryPassword });
     }
 
     if (usesWorkspaceTenantUserManagement(auth.workspace.slug, auth.session.username)) {
