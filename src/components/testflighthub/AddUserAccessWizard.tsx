@@ -85,6 +85,7 @@ function inputClassName() {
 }
 
 const BASE_STEPS = ["Details", "Role", "Modules", "Dashboards"] as const;
+type WizardStep = "Context" | (typeof BASE_STEPS)[number];
 
 export default function AddUserAccessWizard({
   mode,
@@ -95,13 +96,12 @@ export default function AddUserAccessWizard({
   onClose,
   onSubmit,
 }: AddUserAccessWizardProps) {
-  const steps = useMemo(
-    () =>
-      mode === "create" && supportsContextSelection
-        ? (["Context", ...BASE_STEPS] as const)
-        : BASE_STEPS,
-    [mode, supportsContextSelection],
-  );
+  const steps = useMemo((): readonly WizardStep[] => {
+    if (mode === "create" && supportsContextSelection) {
+      return ["Context", ...BASE_STEPS];
+    }
+    return BASE_STEPS;
+  }, [mode, supportsContextSelection]);
   const [step, setStep] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
@@ -238,8 +238,7 @@ export default function AddUserAccessWizard({
     const contextError = validateContextStep();
     if (contextError) {
       setError(contextError);
-      const contextIndex = steps.indexOf("Context");
-      setStep(contextIndex >= 0 ? contextIndex : 0);
+      setStep(0);
       return;
     }
     const trimmedName = fullName.trim();

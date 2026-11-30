@@ -37,7 +37,7 @@ const wolfDraft = {
   id: "wolf-1",
   companyName: "Pack",
   clientType: "wolf" as const,
-  wolfOperationalCapabilities: ["k9", "guard"] as const,
+  wolfOperationalCapabilities: ["k9", "guard"],
 };
 
 const createBody = buildCreateClientRequestBody(wolfDraft, { requireClientType: true });
@@ -84,7 +84,7 @@ assert.deepEqual(updateBody.wolfOperationalCapabilities, ["k9", "guard"]);
 
 const sql = readFileSync(MIGRATION, "utf8");
 assert.match(sql, /wolf_operational_capabilities text\[\]/);
-assert.match(sql, /drone.*fixed.*k9.*guard/s);
+assert.match(sql, /drone[\s\S]*fixed[\s\S]*k9[\s\S]*guard/);
 for (const cap of WOLF_OPERATIONAL_CAPABILITIES) {
   assert.match(sql, new RegExp(cap));
 }
