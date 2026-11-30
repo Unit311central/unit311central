@@ -100,9 +100,12 @@ export async function saveIvanhoeDroneAsset(input: IvanhoeDroneAssetWrite): Prom
     throw new Error("Asset tag must identify an Ivanhoe WOLF drone.");
   }
 
-  const duplicate = centralAssets.find(
-    (asset) => asset.id !== id && asset.assetTag.trim().toLowerCase() === assetTag.toLowerCase(),
-  );
+  const tagChanged = assetTag.toLowerCase() !== String(existing?.assetTag ?? "").trim().toLowerCase();
+  const duplicate = tagChanged
+    ? centralAssets.find(
+        (asset) => asset.id !== id && asset.assetTag.trim().toLowerCase() === assetTag.toLowerCase(),
+      )
+    : undefined;
   if (duplicate) throw new Error("An asset with that tag already exists.");
 
   const base = existing ?? blankAsset(id || `asset-${randomUUID()}`, assetTag);
