@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build && node scripts/patch-sales-quote-pdf-native-trace.mjs",
+    "build": "NODE_OPTIONS=--max-old-space-size=8192 next build && node scripts/patch-sales-quote-pdf-native-trace.mjs",
     "start": "next start",
     "lint": "eslint",
     "db:setup-files": "node scripts/setup-internal-files-db.mjs",
