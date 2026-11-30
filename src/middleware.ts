@@ -702,13 +702,31 @@ export async function middleware(request: NextRequest) {
       return response;
     }
 
+    if (pathname === "/guard-smartphones" || pathname.startsWith("/guard-smartphones/")) {
+      const gate = await evaluateCustomerHostSessionGate(request, workspaceSlug);
+      if (gate.status === "anonymous" || gate.status === "invalid") {
+        const bounce = customerHostLoginRedirect(workspaceOrigin, pathname);
+        if (gate.status === "invalid") clearPlatformSessionCookie(bounce, request);
+        return bounce;
+      }
+      if (gate.status === "workspace_missing" || gate.status === "forbidden") {
+        const bounce = customerHostLoginRedirect(workspaceOrigin, pathname);
+        clearPlatformSessionCookie(bounce, request);
+        return bounce;
+      }
+      const response = NextResponse.next({ request: { headers } });
+      for (const [key, value] of Object.entries(workspaceResponseHeaders)) {
+        response.headers.set(key, value);
+      }
+      return applyCustomerHostRebindIfNeeded({ request, response, gate });
+    }
+
     if (pathname.startsWith("/api/") || pathname.startsWith("/_next/")) {
       // APIs enforce host-authoritative tenancy in workspace-context.
       // Rebind on HTML navigations; APIs resolve active workspace from host + authz.
       return NextResponse.next({ request: { headers } });
     }
 
-    // Workspace onboarding lives at /onboarding on the customer host.
     if (pathname === "/onboarding" || pathname.startsWith("/onboarding/")) {
       return rewriteTo(
         request,
