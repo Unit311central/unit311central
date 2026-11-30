@@ -138,3 +138,23 @@ export async function upsertOperationsManagedAsset(
   if (error) throw error;
   return rowToAsset(data as Record<string, unknown>);
 }
+
+/** Delete a managed asset from an explicitly scoped workspace. */
+export async function deleteOperationsManagedAsset(
+  assetId: string,
+  scope?: WorkspaceScope,
+): Promise<void> {
+  await withOperationsManagedAssetsTable(async () => {
+    if (!isSupabaseConfigured()) {
+      throw new Error("Supabase is not configured.");
+    }
+    const supabase = createSupabaseServiceRoleClient();
+    const workspaceId = await resolveWorkspaceId(scope);
+    const { error } = await supabase
+      .from("operations_managed_assets")
+      .delete()
+      .eq("workspace_id", workspaceId)
+      .eq("asset_id", assetId);
+    if (error) throw error;
+  });
+}

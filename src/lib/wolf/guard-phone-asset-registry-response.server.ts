@@ -44,8 +44,8 @@ export function guardPhoneAssetRegistryOptionsResponse(request: NextRequest): Ne
     status: 204,
     headers: {
       ...cors,
-      "Access-Control-Allow-Methods": "GET, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type",
+      "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type, X-Wolf-Ivanhoe",
     },
   });
 }
