@@ -8,6 +8,7 @@ import {
   withOperationsManagedAssetsTable,
 } from "@/lib/internal-db-migrations";
 import { isSupabaseConfigured } from "@/lib/supabase/server";
+import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { createTenancyServerClient } from "@/lib/supabase/tenancy-server";
 import { requireCurrentWorkspace } from "@/lib/workspace-context";
 
@@ -88,6 +89,23 @@ export async function listOperationsManagedAssets(scope?: WorkspaceScope): Promi
   return withOperationsManagedAssetsTable(async () => {
     const supabase = requireSupabase();
     const workspaceId = await resolveWorkspaceId(scope);
+    const { data, error } = await supabase
+      .from("operations_managed_assets")
+      .select("*")
+      .eq("workspace_id", workspaceId)
+      .order("updated_at", { ascending: false });
+    if (error) throw error;
+    return (data ?? []).map((row) => rowToAsset(row as Record<string, unknown>));
+  });
+}
+
+/** Cross-workspace read (service role) — e.g. WOLF customer guard phone registry from Unit311 Central. */
+export async function listOperationsManagedAssetsForWorkspaceId(
+  workspaceId: string,
+): Promise<ManagedAsset[]> {
+  return withOperationsManagedAssetsTable(async () => {
+    if (!isSupabaseConfigured()) return [];
+    const supabase = createSupabaseServiceRoleClient();
     const { data, error } = await supabase
       .from("operations_managed_assets")
       .select("*")

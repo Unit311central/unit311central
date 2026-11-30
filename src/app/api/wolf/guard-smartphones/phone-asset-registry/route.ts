@@ -1,0 +1,1 @@
+export { dynamic, GET } from "@/app/api/guard-smartphones/phone-asset-registry/route";

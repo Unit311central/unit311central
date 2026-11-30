@@ -89,6 +89,10 @@ import { isMalaysianLandSurveyCoursesSharePath } from "@/lib/course/malaysian-la
 import { isMalaysianLandSurveyCoursePath } from "@/lib/course/malaysian-land-survey-public-path";
 import { isPlantationChallengePath } from "@/lib/plantation/plantation-challenge-public-path";
 import { isWolfCentralHost, WOLF_CENTRAL_ORIGIN } from "@/lib/wolf/wolf-surface";
+import {
+  parseWolfRealtimeCustomerSlug,
+  WOLF_REALTIME_SITE_HOST,
+} from "@/lib/wolf/wolf-realtime-surface";
 
 /** Next.js / browser prefetch must not clear auth gates or bounce live sessions. */
 function isNextPrefetchRequest(request: NextRequest): boolean {
@@ -350,7 +354,7 @@ export async function middleware(request: NextRequest) {
   }
 
   // --- Customer workspace hosts: route into the app (existence checked in /ws/[slug]) ---
-  let workspaceSlug = parseClientPlatformSubdomainSafe(host);
+  let workspaceSlug = parseClientPlatformSubdomainSafe(host) ?? parseWolfRealtimeCustomerSlug(host);
   if (workspaceSlug === "lms-preview" && normalizedHost === TALANTON_LMS_PREVIEW_HOST) {
     workspaceSlug = TALANTON_IMPACT_SLUG;
   }
@@ -377,8 +381,10 @@ export async function middleware(request: NextRequest) {
     }
 
     const headers = withHostHeaders(request, { workspaceSlug });
-    const workspaceOrigin =
-      normalizedHost === TALANTON_LMS_PREVIEW_HOST
+    const wolfRealtimeOriginSlug = parseWolfRealtimeCustomerSlug(normalizedHost);
+    const workspaceOrigin = wolfRealtimeOriginSlug
+      ? `https://${workspaceSlug}.${WOLF_REALTIME_SITE_HOST}`
+      : normalizedHost === TALANTON_LMS_PREVIEW_HOST
         ? `https://${normalizedHost}`
         : `https://${workspaceSlug}.${UNIT311_SITE_HOST}`;
     const workspaceResponseHeaders = {
