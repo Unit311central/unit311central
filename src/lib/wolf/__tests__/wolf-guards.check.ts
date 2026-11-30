@@ -21,6 +21,10 @@ import {
   WOLF_PHONE_ASSET_REGISTRY_DATA_PATH,
   wolfPhoneAssetRegistryFetchUrls,
 } from "@/lib/wolf/wolf-customer-workspace-api-bases";
+import {
+  IVANHOE_PHONE_ASSET_TAG,
+  toWolfRealtimePhoneAssetWire,
+} from "@/lib/wolf/ivanhoe-phone-asset-wire";
 
 const mapped = mapWolfGuardRow({
   id: "wgrd-test",
@@ -118,5 +122,13 @@ assert.ok(
   ),
   "WOLF realtime fetch falls back to Unit311 customer host",
 );
+
+const wire = toWolfRealtimePhoneAssetWire({
+  ...centralUnit311Phone,
+  assetTag: IVANHOE_PHONE_ASSET_TAG,
+  operationalStatus: "Received Deployed",
+});
+assert.equal(wire.assetTag, IVANHOE_PHONE_ASSET_TAG);
+assert.equal(wire.status, "Received Deployed");
 
 console.log("wolf-guards.check.ts — all assertions passed.");

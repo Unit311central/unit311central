@@ -12,6 +12,8 @@ import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/server";
 import { INTERNAL_WORKSPACE_SLUG } from "@/lib/workspace-host";
 import { findWorkspaceBySlug } from "@/lib/workspace-host";
+import { IVANHOE_CLIENT_ID, IVANHOE_SLUG, isIvanhoeSlug } from "@/lib/wolf/ivanhoe-surface";
+import { IVANHOE_PHONE_ASSET_TAG } from "@/lib/wolf/ivanhoe-phone-asset-wire";
 import { workspaceSlugHintsFromCompanyName } from "@/lib/wolf/wolf-workspace-discovery";
 
 function hostFromAbsoluteUrl(value: string | null | undefined): string | null {
@@ -61,6 +63,10 @@ async function resolveWolfClientIdsForCustomerWorkspace(input: {
 
   const workspaceHints = slugHintsForWorkspace(input);
   const workspaceCompany = (input.companyName || input.name).trim().toLowerCase();
+
+  if (isIvanhoeSlug(input.slug)) {
+    ids.add(IVANHOE_CLIENT_ID);
+  }
 
   for (const row of data ?? []) {
     const clientId = String(row.id ?? "").trim();
@@ -145,4 +151,20 @@ export async function listGuardSmartphoneAssetsForCustomerWorkspace(workspaceId:
   });
 
   return { assets, clientIds: [...clientIds] };
+}
+
+/** Targeted load for the single Ivanhoe smartphone (Operations → Assets tag). */
+export async function listIvanhoePhoneAssetsForWolfRealtime(): Promise<ManagedAsset[]> {
+  if (!isSupabaseConfigured()) {
+    throw new Error("Supabase is not configured.");
+  }
+
+  const ivanhoeWorkspace = await findWorkspaceBySlug(IVANHOE_SLUG);
+  if (!ivanhoeWorkspace) {
+    throw new Error("Ivanhoe workspace is unavailable.");
+  }
+
+  const { assets } = await listGuardSmartphoneAssetsForCustomerWorkspace(ivanhoeWorkspace.id);
+  const tagged = assets.filter((asset) => asset.assetTag === IVANHOE_PHONE_ASSET_TAG);
+  return tagged.length ? tagged : assets;
 }
