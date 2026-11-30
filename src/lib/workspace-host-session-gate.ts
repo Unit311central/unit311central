@@ -16,7 +16,6 @@ import {
 } from "@/lib/platform-session-token";
 import { authorizeUserForWorkspace } from "@/lib/workspace-authorization";
 import { INTERNAL_WORKSPACE_SLUG, findWorkspaceBySlug } from "@/lib/workspace-host";
-import { findWorkspaceByCustomerHostSlug } from "@/lib/wolf/wolf-customer-workspace-host";
 import { isWolfSentinelSlug } from "@/lib/wolf/wolf-sentinel";
 import { isWolfSentinelOperatorUsername } from "@/lib/wolf/wolf-sentinel-operator-access";
 import {
@@ -55,9 +54,9 @@ export async function evaluateCustomerHostSessionGate(
   }
 
   const hostSlug = workspaceSlug.trim().toLowerCase();
-  let record =
-    (await findWorkspaceBySlug(workspaceSlug)) ??
-    (await findWorkspaceByCustomerHostSlug(hostSlug));
+  // Edge middleware must not import wolf-customer-workspace-host (pulls platform-auth via workspace admin).
+  // Host → workspace slug is authoritative; API handlers use full discovery in workspace-context.
+  const record = await findWorkspaceBySlug(workspaceSlug);
   if (!record && isWolfSentinelSlug(hostSlug)) {
     record = await findWorkspaceBySlug(INTERNAL_WORKSPACE_SLUG);
   }
