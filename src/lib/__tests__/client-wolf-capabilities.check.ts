@@ -13,6 +13,7 @@ import {
   mapInternalClient,
   normalizeWolfOperationalCapabilities,
   WOLF_OPERATIONAL_CAPABILITIES,
+  type ManagedClient,
 } from "@/lib/client-management-data";
 import { MIGRATION_SATISFACTION_PROBES } from "@/lib/migration-satisfaction-probes";
 import { UNIT311_PENDING_MIGRATIONS } from "@/lib/unit311-pending-migrations";
@@ -32,11 +33,11 @@ assert.throws(
 
 assert.doesNotThrow(() => assertWolfClientOperationalCapabilities("unit311central", []));
 
-const wolfDraft = {
+const wolfDraft: ManagedClient = {
   ...createNewClientDraft(),
   id: "wolf-1",
   companyName: "Pack",
-  clientType: "wolf" as const,
+  clientType: "wolf",
   wolfOperationalCapabilities: ["k9", "guard"],
 };
 
