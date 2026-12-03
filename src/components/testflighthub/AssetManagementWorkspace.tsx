@@ -17,6 +17,7 @@ import {
   buildSmartphoneAssetTag,
   getModelsForCategory,
   isAircraftAsset,
+  isCameraAsset,
   isRtkAsset,
   isSmartphoneAsset,
   isSoftwareAsset,
@@ -66,6 +67,8 @@ type AddAssetFormState = {
   purchaseDate: string;
   description: string;
   notes: string;
+  /** MediaMTX stream path for fixed cameras. */
+  streamPath: string;
   assignedClientId: string | null;
   assignedToUserId: string | null;
   firmwareVersion: string;
@@ -339,6 +342,7 @@ export default function AssetManagementWorkspace({
   );
 
   const isSmartphoneAddForm = Boolean(addForm && isSmartphoneAsset({ category: addForm.category }));
+  const isCameraAddForm = Boolean(addForm && isCameraAsset({ category: addForm.category }));
 
   const smartphoneAddAssetTag = useMemo(() => {
     if (!addForm || !isSmartphoneAddForm) return "";
@@ -461,6 +465,7 @@ export default function AssetManagementWorkspace({
       purchaseDate: blank.purchaseDate,
       description: "",
       notes: "",
+      streamPath: "",
       assignedClientId: null,
       assignedToUserId: blank.assignedToUserId,
       firmwareVersion: blank.firmwareVersion,
@@ -517,6 +522,7 @@ export default function AssetManagementWorkspace({
       next.purchaseDate = addForm.purchaseDate;
       next.description = addForm.description;
       next.notes = addForm.notes;
+      next.streamPath = isCameraAddForm ? addForm.streamPath.trim() : "";
       next.assignedClientId =
         addForm.business === "wolf" && addForm.wolfAssetType === "client"
           ? addForm.assignedClientId
@@ -979,6 +985,22 @@ export default function AssetManagementWorkspace({
                   ))}
                 </select>
               </div>
+              {isCameraAsset(selectedAsset) ? (
+                <div className="sm:col-span-2">
+                  <FieldLabel>Live Stream Path</FieldLabel>
+                  <input
+                    className={inputClassName()}
+                    value={selectedAsset.streamPath ?? ""}
+                    onChange={(event) => patchSelected({ streamPath: event.target.value })}
+                    aria-label="Live Stream Path"
+                    placeholder="live/client-camera"
+                  />
+                  <p className="mt-1 text-[10px] text-white/40">
+                    MediaMTX path published by the camera. Required for the client&apos;s Fixed
+                    Cameras page.
+                  </p>
+                </div>
+              ) : null}
               <div>
                 <FieldLabel>Serial Number</FieldLabel>
                 <input
@@ -1480,6 +1502,22 @@ export default function AssetManagementWorkspace({
                 </select>
               )}
             </div>
+            {isCameraAddForm ? (
+              <div className="sm:col-span-2">
+                <FieldLabel>Live Stream Path</FieldLabel>
+                <input
+                  className={inputClassName()}
+                  value={addForm.streamPath}
+                  onChange={(event) => setAddForm({ ...addForm, streamPath: event.target.value })}
+                  aria-label="Live Stream Path"
+                  placeholder="live/client-camera"
+                />
+                <p className="mt-1 text-[10px] text-white/40">
+                  MediaMTX path published by the camera. Required for the client&apos;s Fixed Cameras
+                  page.
+                </p>
+              </div>
+            ) : null}
             <div>
               <FieldLabel>Serial Number</FieldLabel>
               <input

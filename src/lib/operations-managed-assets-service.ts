@@ -7,7 +7,7 @@ import {
   ensureOperationsManagedAssetsTable,
   withOperationsManagedAssetsTable,
 } from "@/lib/internal-db-migrations";
-import { isSupabaseConfigured } from "@/lib/supabase/server";
+import { isSupabaseConfigured, isSupabaseServiceRoleConfigured } from "@/lib/supabase/server";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { createTenancyServerClient } from "@/lib/supabase/tenancy-server";
 import { requireCurrentWorkspace } from "@/lib/workspace-context";
@@ -53,6 +53,7 @@ function rowToAsset(row: Record<string, unknown>): ManagedAsset {
     controlSource: (payload.controlSource ?? "RC") as ManagedAsset["controlSource"],
     description: String(payload.description ?? ""),
     notes: String(payload.notes ?? ""),
+    streamPath: typeof payload.streamPath === "string" ? payload.streamPath : "",
     telemetryDroneId: payload.telemetryDroneId,
     imei: typeof payload.imei === "string" ? payload.imei : "",
     purchaseCostUsd:
@@ -163,6 +164,39 @@ export async function listOperationsManagedAssetsForWorkspaceId(
     const rows = (data ?? []) as ManagedAssetsRow[];
     await repairDuplicateAssetTags(supabase, workspaceId, rows);
     return rows.map((row) => rowToAsset(row));
+  });
+}
+
+/**
+ * Cross-workspace read for a WOLF client (service role). Powers the realtime
+ * fixed-camera registry: cameras created in Operations → Assets on any
+ * workspace, assigned to this client, are returned newest first.
+ */
+export async function listOperationsManagedAssetsForClient(
+  clientId: string,
+): Promise<ManagedAsset[]> {
+  const normalizedClientId = clientId.trim();
+  if (!normalizedClientId) return [];
+
+  return withOperationsManagedAssetsTable(async () => {
+    if (!isSupabaseConfigured() || !isSupabaseServiceRoleConfigured()) return [];
+    const supabase = createSupabaseServiceRoleClient();
+    const { data, error } = await supabase
+      .from("operations_managed_assets")
+      .select("*")
+      .eq("payload->>assignedClientId", normalizedClientId)
+      .order("updated_at", { ascending: false });
+    if (error) throw error;
+
+    const seen = new Set<string>();
+    const assets: ManagedAsset[] = [];
+    for (const row of (data ?? []) as ManagedAssetsRow[]) {
+      const asset = rowToAsset(row);
+      if (!asset.id || seen.has(asset.id)) continue;
+      seen.add(asset.id);
+      assets.push(asset);
+    }
+    return assets;
   });
 }
 

@@ -101,6 +101,11 @@ export type ManagedAsset = {
   /** Short description of the asset purpose / configuration. */
   description: string;
   notes: string;
+  /**
+   * MediaMTX stream path for fixed cameras, e.g. "live/ivanhoe-fixed".
+   * Served to WOLF Realtime so the camera appears on the client's Fixed Cameras page.
+   */
+  streamPath?: string;
   /** Links live simulator telemetry when set (matches DRONE_ID). */
   telemetryDroneId?: string;
   /** Smartphone IMEI (Operations → Assets). */
@@ -121,6 +126,7 @@ export const DEFAULT_ASSET_CATEGORIES = [
   "4G Connectivity",
   "Software Licence",
   "Smartphone",
+  "Camera",
 ] as const;
 
 /** Technology Management — hardware asset register categories (Central platform). */
@@ -1486,6 +1492,11 @@ export function normalizeAssetCategoryLabel(category: string) {
 
 export function isRtkAsset(asset: ManagedAsset) {
   return asset.category === "RTK Base Station";
+}
+
+export function isCameraAsset(asset: Pick<ManagedAsset, "category">) {
+  const category = asset.category.trim().toLowerCase();
+  return category === "camera" || category === "fixed camera" || category === "ip camera";
 }
 
 export function isSoftwareAsset(asset: ManagedAsset) {
