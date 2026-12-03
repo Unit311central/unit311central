@@ -604,6 +604,8 @@ export default function InternalOperationsDashboard({
     setSimulatorEnabled,
   } = useSurveyOperationsSimulator();
   const [assets, setAssets] = useState<ManagedAsset[]>([]);
+  /** Guards against out-of-order asset save responses overwriting newer edits. */
+  const persistSeqRef = useRef<Record<string, number>>({});
   const [assetCategories, setAssetCategories] = useState<string[]>([]);
   const [assetLocations, setAssetLocations] = useState<string[]>([]);
   const [clients, setClients] = useState<ManagedClient[]>([]);
@@ -709,6 +711,8 @@ export default function InternalOperationsDashboard({
   }, [activeView, assets.length, representatives.length]);
 
   const persistManagedAsset = useCallback(async (asset: ManagedAsset) => {
+    const seq = (persistSeqRef.current[asset.id] ?? 0) + 1;
+    persistSeqRef.current[asset.id] = seq;
     const response = await fetch("/api/operations/managed-assets", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -721,6 +725,8 @@ export default function InternalOperationsDashboard({
     const payload = (await response.json()) as { asset?: ManagedAsset };
     if (payload.asset) {
       const saved = applyDefaultAssetOwnership(payload.asset);
+      // Ignore an out-of-order response: a newer edit for this asset is in flight.
+      if (persistSeqRef.current[asset.id] !== seq) return;
       setAssets((current) => {
         const without = current.filter((entry) => entry.id !== saved.id);
         return [saved, ...without];
