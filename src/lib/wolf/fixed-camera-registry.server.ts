@@ -13,11 +13,11 @@ export type FixedCameraWire = {
   streamPath: string;
 };
 
-function sanitizeStreamPath(value: string | undefined): string | null {
+function sanitizeStreamPath(value: string | undefined): string {
   const cleaned = (value ?? "").trim().replace(/^\/+|\/+$/g, "");
-  if (!cleaned) return null;
+  if (!cleaned) return "";
   // MediaMTX paths are letters, numbers, dots, underscores, dashes and slashes.
-  if (!/^[A-Za-z0-9._/-]+$/.test(cleaned)) return null;
+  if (!/^[A-Za-z0-9._/-]+$/.test(cleaned)) return "";
   return cleaned;
 }
 
@@ -32,22 +32,21 @@ function cameraName(asset: ManagedAsset): string {
 export function toFixedCameraWire(asset: ManagedAsset): FixedCameraWire | null {
   if (!isCameraAsset(asset)) return null;
 
-  // A camera without a registered MediaMTX path cannot be played. Never invent one.
-  const streamPath = sanitizeStreamPath(asset.streamPath);
-  if (!streamPath) return null;
-
+  // A missing path is surfaced to the client as "not configured" so the
+  // assigned camera is still visible. We never invent a stream URL.
   return {
     id: asset.id,
     name: cameraName(asset),
     model: asset.model?.trim() || "Fixed camera",
     location: asset.location?.trim() || "Unassigned",
-    streamPath,
+    streamPath: sanitizeStreamPath(asset.streamPath),
   };
 }
 
 /**
  * Fixed cameras assigned to a WOLF client in Operations → Assets.
- * Camera assets without a MediaMTX stream path are skipped.
+ * Cameras without a MediaMTX stream path are returned with an empty path so
+ * the workspace can show them as needing configuration.
  */
 export async function listFixedCamerasForClient(clientId: string): Promise<FixedCameraWire[]> {
   const assets = await listOperationsManagedAssetsForClient(clientId);
