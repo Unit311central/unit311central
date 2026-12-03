@@ -1353,11 +1353,27 @@ export function getModelsForCategory(category: string): string[] {
   );
 }
 
-export function assetTagFor(category: string, location: string): string {
+export function assetTagFor(
+  category: string,
+  location: string,
+  existingTags: Iterable<string> = [],
+): string {
   const resolvedCategory = normalizeAssetCategoryLabel(category);
   const code = locationCode(location);
   const prefix = categoryPrefix(resolvedCategory);
-  return `${prefix}-${code}-NEW`;
+  const base = `${prefix}-${code}`;
+  const taken = new Set(
+    Array.from(existingTags)
+      .map((tag) => String(tag ?? "").trim().toLowerCase())
+      .filter(Boolean),
+  );
+  let index = 1;
+  let candidate = `${base}-${String(index).padStart(3, "0")}`;
+  while (taken.has(candidate.toLowerCase())) {
+    index += 1;
+    candidate = `${base}-${String(index).padStart(3, "0")}`;
+  }
+  return candidate;
 }
 
 export function createBlankAsset(
@@ -1365,6 +1381,7 @@ export function createBlankAsset(
   locations: string[],
   category?: string,
   location?: string,
+  existingTags: Iterable<string> = [],
 ): ManagedAsset {
   const resolvedCategory = category ?? categories[0] ?? "Laptop";
   const resolvedLocation = location ?? locations[0] ?? "";
@@ -1374,7 +1391,7 @@ export function createBlankAsset(
     id: createAssetId(),
     business: "unit311",
     wolfAssetType: null,
-    assetTag: assetTagFor(resolvedCategory, resolvedLocation),
+    assetTag: assetTagFor(resolvedCategory, resolvedLocation, existingTags),
     category: resolvedCategory,
     location: resolvedLocation,
     model: models[0] ?? "",

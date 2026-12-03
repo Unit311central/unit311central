@@ -8,6 +8,7 @@ import path from "node:path";
 
 import {
   applyDefaultAssetOwnership,
+  assetTagFor,
   businessLabelFromValue,
   businessValueFromLabel,
   createBlankAsset,
@@ -30,6 +31,16 @@ function read(rel: string) {
   assert.equal(blank.wolfAssetType, null);
   assert.equal(blank.description, "");
   console.log("ok  blank asset defaults to Unit311");
+}
+
+{
+  const first = assetTagFor("Camera", "Zimbabwe");
+  assert.equal(first, "CAM-ZWE-001");
+  const second = assetTagFor("Camera", "Zimbabwe", [first]);
+  assert.equal(second, "CAM-ZWE-002");
+  const skip = assetTagFor("Camera", "Zimbabwe", [first, second]);
+  assert.equal(skip, "CAM-ZWE-003");
+  console.log("ok  asset tags sequence per category and location");
 }
 
 {

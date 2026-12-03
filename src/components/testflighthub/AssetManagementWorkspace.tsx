@@ -319,6 +319,8 @@ export default function AssetManagementWorkspace({
     return found ? applyDefaultAssetOwnership(found) : undefined;
   }, [assets, selectedAssetId]);
 
+  const existingAssetTags = useMemo(() => assets.map((asset) => asset.assetTag), [assets]);
+
   function duplicateTagOwner(tag: string, currentAssetId?: string) {
     const normalizedTag = tag.trim().toLowerCase();
     if (!normalizedTag) return undefined;
@@ -483,7 +485,13 @@ export default function AssetManagementWorkspace({
       : normalizeAssetCategoryLabel(displayCategories[0] ?? "Drone");
     const location = isGreenDesert ? "" : locations[0] ?? "Oxford";
     const models = getModelsForCategory(category);
-    const blank = createBlankAsset(displayCategories, locations, category, location || undefined);
+    const blank = createBlankAsset(
+      displayCategories,
+      locations,
+      category,
+      location || undefined,
+      existingAssetTags,
+    );
     setAddFormError("");
     setAddForm({
       business: "unit311",
@@ -1414,7 +1422,11 @@ export default function AssetManagementWorkspace({
               onChange={(category) => {
                 const models = getModelsForCategory(category);
                 const smartphone = isSmartphoneAsset({ category });
-                const previousAutoTag = assetTagFor(addForm.category, addForm.location);
+                const previousAutoTag = assetTagFor(
+                  addForm.category,
+                  addForm.location,
+                  existingAssetTags,
+                );
                 const keepCustomTag =
                   addForm.assetTag.trim() !== "" && addForm.assetTag !== previousAutoTag;
                 setAddForm({
@@ -1423,7 +1435,7 @@ export default function AssetManagementWorkspace({
                   assetTag:
                     keepCustomTag || isGreenDesert
                       ? addForm.assetTag
-                      : assetTagFor(category, addForm.location),
+                      : assetTagFor(category, addForm.location, existingAssetTags),
                   model: models.includes(addForm.model) ? addForm.model : models[0] ?? "",
                   operationalStatus: smartphone
                     ? "Purchased, Not Received"
@@ -1446,7 +1458,11 @@ export default function AssetManagementWorkspace({
                           category: normalizeAssetCategoryLabel(name),
                           assetTag: isGreenDesert
                             ? current.assetTag
-                            : assetTagFor(normalizeAssetCategoryLabel(name), current.location),
+                            : assetTagFor(
+                                normalizeAssetCategoryLabel(name),
+                                current.location,
+                                existingAssetTags,
+                              ),
                           model: getModelsForCategory(name)[0] ?? "",
                         }
                       : current,
@@ -1464,7 +1480,11 @@ export default function AssetManagementWorkspace({
                           category: normalizeAssetCategoryLabel(to),
                           assetTag: isGreenDesert
                             ? current.assetTag
-                            : assetTagFor(normalizeAssetCategoryLabel(to), current.location),
+                            : assetTagFor(
+                                normalizeAssetCategoryLabel(to),
+                                current.location,
+                                existingAssetTags,
+                              ),
                         }
                       : current,
                   );
@@ -1479,7 +1499,11 @@ export default function AssetManagementWorkspace({
               value={addForm.location}
               options={locations}
               onChange={(location) => {
-                const previousAutoTag = assetTagFor(addForm.category, addForm.location);
+                const previousAutoTag = assetTagFor(
+                  addForm.category,
+                  addForm.location,
+                  existingAssetTags,
+                );
                 const keepCustomTag =
                   addForm.assetTag.trim() !== "" && addForm.assetTag !== previousAutoTag;
                 setAddForm({
@@ -1488,7 +1512,7 @@ export default function AssetManagementWorkspace({
                   assetTag:
                     keepCustomTag || isGreenDesert
                       ? addForm.assetTag
-                      : assetTagFor(addForm.category, location),
+                      : assetTagFor(addForm.category, location, existingAssetTags),
                   assignedToUserId: getOwnerUserIdForRegion(location),
                 });
               }}
@@ -1502,7 +1526,7 @@ export default function AssetManagementWorkspace({
                           location: name.trim(),
                           assetTag: isGreenDesert
                             ? current.assetTag
-                            : assetTagFor(current.category, name.trim()),
+                            : assetTagFor(current.category, name.trim(), existingAssetTags),
                           assignedToUserId: getOwnerUserIdForRegion(name.trim()),
                         }
                       : current,
@@ -1520,7 +1544,7 @@ export default function AssetManagementWorkspace({
                           location: to.trim(),
                           assetTag: isGreenDesert
                             ? current.assetTag
-                            : assetTagFor(current.category, to.trim()),
+                            : assetTagFor(current.category, to.trim(), existingAssetTags),
                           assignedToUserId: getOwnerUserIdForRegion(to.trim()),
                         }
                       : current,
