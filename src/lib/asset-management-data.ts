@@ -1353,6 +1353,13 @@ export function getModelsForCategory(category: string): string[] {
   );
 }
 
+export function assetTagFor(category: string, location: string): string {
+  const resolvedCategory = normalizeAssetCategoryLabel(category);
+  const code = locationCode(location);
+  const prefix = categoryPrefix(resolvedCategory);
+  return `${prefix}-${code}-NEW`;
+}
+
 export function createBlankAsset(
   categories: string[],
   locations: string[],
@@ -1362,14 +1369,12 @@ export function createBlankAsset(
   const resolvedCategory = category ?? categories[0] ?? "Laptop";
   const resolvedLocation = location ?? locations[0] ?? "";
   const models = getModelsForCategory(resolvedCategory);
-  const code = locationCode(resolvedLocation);
-  const prefix = categoryPrefix(resolvedCategory);
 
   return {
     id: createAssetId(),
     business: "unit311",
     wolfAssetType: null,
-    assetTag: `${prefix}-${code}-NEW`,
+    assetTag: assetTagFor(resolvedCategory, resolvedLocation),
     category: resolvedCategory,
     location: resolvedLocation,
     model: models[0] ?? "",

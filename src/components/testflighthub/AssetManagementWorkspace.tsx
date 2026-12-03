@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Pencil, Plus, Search, Trash2, X } from "lucide-react";
 
 import {
@@ -9,6 +9,7 @@ import {
   CONTROL_SOURCE_OPTIONS,
   WOLF_ASSET_TYPE_LABELS,
   applyDefaultAssetOwnership,
+  assetTagFor,
   businessLabelFromValue,
   businessValueFromLabel,
   createBlankAsset,
@@ -288,6 +289,22 @@ export default function AssetManagementWorkspace({
   const [deleteTarget, setDeleteTarget] = useState<ManagedAsset | null>(null);
   const [deleteError, setDeleteError] = useState("");
   const [saving, setSaving] = useState(false);
+  /** Debounce inline edits: one POST per asset after typing stops, not per keystroke. */
+  const persistTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const pendingPersistRef = useRef<Record<string, ManagedAsset>>({});
+
+  useEffect(
+    () => () => {
+      Object.values(persistTimersRef.current).forEach((timer) => clearTimeout(timer));
+      const pending = pendingPersistRef.current;
+      persistTimersRef.current = {};
+      pendingPersistRef.current = {};
+      Object.values(pending).forEach((asset) => {
+        void onAssetPersist?.(asset);
+      });
+    },
+    [onAssetPersist],
+  );
 
   const displayCategories = useMemo(
     () =>
@@ -374,13 +391,28 @@ export default function AssetManagementWorkspace({
     }
   }
 
+  function schedulePersist(asset: ManagedAsset) {
+    const normalized = stripWolfClassificationForUnit311(applyDefaultAssetOwnership(asset));
+    pendingPersistRef.current[normalized.id] = normalized;
+    const existing = persistTimersRef.current[normalized.id];
+    if (existing) clearTimeout(existing);
+    persistTimersRef.current[normalized.id] = setTimeout(() => {
+      delete persistTimersRef.current[normalized.id];
+      const pending = pendingPersistRef.current[normalized.id];
+      delete pendingPersistRef.current[normalized.id];
+      if (pending) {
+        void persistAsset(pending).catch(() => {
+          // Error is surfaced in assetError above.
+        });
+      }
+    }, 500);
+  }
+
   function updateAsset(updated: ManagedAsset, options?: { persist?: boolean }) {
     const normalized = stripWolfClassificationForUnit311(applyDefaultAssetOwnership(updated));
     onAssetsChange(assets.map((asset) => (asset.id === normalized.id ? normalized : asset)));
     if (options?.persist !== false) {
-      void persistAsset(normalized).catch(() => {
-        // Error is surfaced in assetError above.
-      });
+      schedulePersist(normalized);
     }
   }
 
@@ -1382,9 +1414,16 @@ export default function AssetManagementWorkspace({
               onChange={(category) => {
                 const models = getModelsForCategory(category);
                 const smartphone = isSmartphoneAsset({ category });
+                const previousAutoTag = assetTagFor(addForm.category, addForm.location);
+                const keepCustomTag =
+                  addForm.assetTag.trim() !== "" && addForm.assetTag !== previousAutoTag;
                 setAddForm({
                   ...addForm,
                   category,
+                  assetTag:
+                    keepCustomTag || isGreenDesert
+                      ? addForm.assetTag
+                      : assetTagFor(category, addForm.location),
                   model: models.includes(addForm.model) ? addForm.model : models[0] ?? "",
                   operationalStatus: smartphone
                     ? "Purchased, Not Received"
@@ -1405,6 +1444,9 @@ export default function AssetManagementWorkspace({
                       ? {
                           ...current,
                           category: normalizeAssetCategoryLabel(name),
+                          assetTag: isGreenDesert
+                            ? current.assetTag
+                            : assetTagFor(normalizeAssetCategoryLabel(name), current.location),
                           model: getModelsForCategory(name)[0] ?? "",
                         }
                       : current,
@@ -1417,7 +1459,13 @@ export default function AssetManagementWorkspace({
                 if (ok) {
                   setAddForm((current) =>
                     current && current.category === from
-                      ? { ...current, category: normalizeAssetCategoryLabel(to) }
+                      ? {
+                          ...current,
+                          category: normalizeAssetCategoryLabel(to),
+                          assetTag: isGreenDesert
+                            ? current.assetTag
+                            : assetTagFor(normalizeAssetCategoryLabel(to), current.location),
+                        }
                       : current,
                   );
                 }
@@ -1430,13 +1478,20 @@ export default function AssetManagementWorkspace({
               ariaLabel="New asset location"
               value={addForm.location}
               options={locations}
-              onChange={(location) =>
+              onChange={(location) => {
+                const previousAutoTag = assetTagFor(addForm.category, addForm.location);
+                const keepCustomTag =
+                  addForm.assetTag.trim() !== "" && addForm.assetTag !== previousAutoTag;
                 setAddForm({
                   ...addForm,
                   location,
+                  assetTag:
+                    keepCustomTag || isGreenDesert
+                      ? addForm.assetTag
+                      : assetTagFor(addForm.category, location),
                   assignedToUserId: getOwnerUserIdForRegion(location),
-                })
-              }
+                });
+              }}
               onAdd={(name) => {
                 const ok = upsertListValue("location", name);
                 if (ok) {
@@ -1445,6 +1500,9 @@ export default function AssetManagementWorkspace({
                       ? {
                           ...current,
                           location: name.trim(),
+                          assetTag: isGreenDesert
+                            ? current.assetTag
+                            : assetTagFor(current.category, name.trim()),
                           assignedToUserId: getOwnerUserIdForRegion(name.trim()),
                         }
                       : current,
@@ -1460,6 +1518,9 @@ export default function AssetManagementWorkspace({
                       ? {
                           ...current,
                           location: to.trim(),
+                          assetTag: isGreenDesert
+                            ? current.assetTag
+                            : assetTagFor(current.category, to.trim()),
                           assignedToUserId: getOwnerUserIdForRegion(to.trim()),
                         }
                       : current,
@@ -1482,7 +1543,11 @@ export default function AssetManagementWorkspace({
                 <p className="mt-1 text-[10px] text-white/40">
                   Auto-generated from business, WOLF type, client, and location.
                 </p>
-              ) : null}
+              ) : (
+                <p className="mt-1 text-[10px] text-white/40">
+                  Auto-generated from category and location. Type here to override it.
+                </p>
+              )}
             </div>
             <div>
               <FieldLabel>Model</FieldLabel>
