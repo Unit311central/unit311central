@@ -973,17 +973,35 @@ export default function AssetManagementWorkspace({
               </div>
               <div>
                 <FieldLabel>Model</FieldLabel>
-                <select
-                  className={inputClassName()}
-                  value={selectedAsset.model}
-                  onChange={(event) => patchSelected({ model: event.target.value })}
-                >
-                  {modelOptions.map((option) => (
-                    <option key={option} value={option}>
-                      {option}
-                    </option>
-                  ))}
-                </select>
+                {isCameraAsset(selectedAsset) ? (
+                  <>
+                    <input
+                      className={inputClassName()}
+                      list="camera-model-suggestions"
+                      value={selectedAsset.model}
+                      onChange={(event) => patchSelected({ model: event.target.value })}
+                      aria-label="Model"
+                      placeholder="Type or pick a model…"
+                    />
+                    <datalist id="camera-model-suggestions">
+                      {modelOptions.map((option) => (
+                        <option key={option} value={option} />
+                      ))}
+                    </datalist>
+                  </>
+                ) : (
+                  <select
+                    className={inputClassName()}
+                    value={selectedAsset.model}
+                    onChange={(event) => patchSelected({ model: event.target.value })}
+                  >
+                    {modelOptions.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
               {isCameraAsset(selectedAsset) ? (
                 <div className="sm:col-span-2">
@@ -1468,17 +1486,17 @@ export default function AssetManagementWorkspace({
             </div>
             <div>
               <FieldLabel>Model</FieldLabel>
-              {isSmartphoneAddForm ? (
+              {isSmartphoneAddForm || isCameraAddForm ? (
                 <>
                   <input
                     className={inputClassName()}
-                    list="smartphone-model-suggestions"
+                    list="asset-model-suggestions"
                     value={addForm.model}
                     onChange={(event) => setAddForm({ ...addForm, model: event.target.value })}
                     aria-label="Model"
                     placeholder="Type or pick a model…"
                   />
-                  <datalist id="smartphone-model-suggestions">
+                  <datalist id="asset-model-suggestions">
                     {addModelOptions.map((option) => (
                       <option key={option} value={option} />
                     ))}

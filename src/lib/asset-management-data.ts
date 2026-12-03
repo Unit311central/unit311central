@@ -176,7 +176,7 @@ export const MODELS_BY_CATEGORY: Record<string, string[]> = {
   "Mobile Phone": ["iPhone 15", "iPhone 15 Pro", "Samsung Galaxy S24"],
   Smartphone: ["Samsung Galaxy A54", "Google Pixel 8", "iPhone 15", "Other / Custom"],
   Tablet: ["iPad Pro 11\"", "iPad 10th Gen"],
-  Camera: ["Sony A7 IV", "Canon EOS R6 Mark II", "GoPro Hero 12"],
+  Camera: ["TP-Link Tapo C210", "Sony A7 IV", "Canon EOS R6 Mark II", "GoPro Hero 12"],
   "AV / Audio": ["Rode Wireless Pro", "Shure MV7+", "DJIMIC Mini"],
   "Exhibition Equipment": [
     "3×3 Shell Scheme Kit",
