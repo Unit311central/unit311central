@@ -1,18 +1,19 @@
 # WOLF Sentinel host (`wolfsentinel.unit311central.com`)
 
-WOLF Sentinel is a **host-only surface** over the **Unit311 Internal** workspace (`unit311`). It is not a separate Postgres tenant.
+WOLF Sentinel is a **separate application** (Vercel project `wolf-aeris`, repository `Unit311central/wolf-ai`, app directory `cloud/`). It uses Supabase project `wolf-cloud` (`nakama-ai`) for Sentinel Auth and workspace membership.
 
-## Operators
+## Central user management
 
-- Provision Internal (`unit311`) `platform_users` + `internal_operators` with `allowed_views: null`.
-- Example: `admin@wolfsentinel.com` via `supabase/migrations/229_wolfsentinel_admin_user.sql` and `scripts/provision-wolfsentinel-admin-user.mjs`.
+- Operators such as `admin@wolfsentinel.com` are **created in Internal Unit311 Central** (`internal.unit311central.com`) on workspace `unit311` (`platform_users` + `internal_operators`).
+- Sentinel login validates those credentials against **`POST https://internal.unit311central.com/api/auth/login`**, then establishes a **wolf-cloud Supabase session** and stores the Core platform session cookie for server-side Core API calls (client directory, wolf stream filtering).
+- Do **not** provision Sentinel-only users outside this flow except the idempotent `cloud/scripts/create-sentinel-admin.mjs` sync to wolf-cloud when running operations tasks.
 
-## Vercel / DNS (required)
+## DNS / Vercel
 
-The hostname **must** be served by the same Vercel project as `internal.unit311central.com` and `wolf.unit311central.com` (`unit311central`).
+- The hostname must remain on the **wolf-aeris** deployment, not the main `unit311central` Vercel project.
+- Unit311 Core data (clients, BC views) is reached **from Sentinel** via the platform session bridge; Business Central client routes stay on the Sentinel host (`/workspace/business-central/clients*`, `/dashboard?view=…`).
 
-If `wolfsentinel.*` is attached to a different deployment (e.g. a one-off login stub or published preview), `/api/auth/login` returns 404 and sign-in will fail even when credentials are valid on Internal.
+## Verify
 
-**Fix:** Vercel → `unit311central` → Settings → Domains → add or move `wolfsentinel.unit311central.com` to this project; remove the hostname from any other project. Wildcard `*.unit311central.com` should point at the same target as `wolf` / `mam`.
-
-**Verify:** `curl -I -X POST https://wolfsentinel.unit311central.com/api/auth/login` should return **405** or **400**, not **404**. Response should include `x-unit311-workspace-slug: wolfsentinel` on `/login`.
+- `https://wolfsentinel.unit311central.com/login` serves the Sentinel login (Supabase Auth UI).
+- After login, Business Central → Client Dashboard / Client Directory remain on `wolfsentinel.unit311central.com` and load WOLF clients from Core when the operator has Internal access.
