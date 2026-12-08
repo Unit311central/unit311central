@@ -18,7 +18,7 @@ import { authorizeUserForWorkspace } from "@/lib/workspace-authorization";
 import { INTERNAL_WORKSPACE_SLUG } from "@/lib/workspace-host";
 import { resolveWorkspaceForCustomerHostGate } from "@/lib/workspace-host-middleware";
 import { isWolfSentinelSlug } from "@/lib/wolf/wolf-sentinel";
-import { isWolfSentinelOperatorUsername } from "@/lib/wolf/wolf-sentinel-operator-access";
+import { isWolfSentinelOperatorForInternalWorkspace } from "@/lib/wolf/wolf-sentinel-operator-access";
 import {
   rebindSessionToWorkspace,
   sessionNeedsWorkspaceRebind,
@@ -91,8 +91,7 @@ export async function evaluateCustomerHostSessionGate(
   if (
     !decision.allowed &&
     isWolfSentinelSlug(hostSlug) &&
-    workspace.slug === INTERNAL_WORKSPACE_SLUG &&
-    isWolfSentinelOperatorUsername(session.username)
+    isWolfSentinelOperatorForInternalWorkspace(session.username, workspace.slug)
   ) {
     return {
       status: "ok",

@@ -22,6 +22,7 @@ import {
   isWolfSentinelSlug,
   requestTargetsWolfSentinel,
 } from "@/lib/wolf/wolf-sentinel";
+import { isWolfSentinelOperatorForInternalWorkspace } from "@/lib/wolf/wolf-sentinel-operator-access";
 import { resolveTalantonSlugFromHost } from "@/lib/talanton-surface";
 import { findWorkspaceByCustomerHostSlug } from "@/lib/wolf/wolf-customer-workspace-host";
 import { isWolfRealtimeCustomerHost, parseWolfRealtimeCustomerSlug } from "@/lib/wolf/wolf-realtime-surface";
@@ -289,15 +290,15 @@ export const getWorkspaceContextDiagnostics = cache(
           authorized: false,
         };
       }
-      const sentinelAllowed = await authorizeActiveWorkspace(
-        session,
-        toCurrentWorkspace(unit311Record),
-      );
+      const internalWorkspace = toCurrentWorkspace(unit311Record);
+      const sentinelAllowed =
+        isWolfSentinelOperatorForInternalWorkspace(session.username, internalWorkspace.slug) ||
+        (await authorizeActiveWorkspace(session, internalWorkspace));
       return {
         host,
         sessionUser,
         sessionWorkspace: fromSession,
-        resolvedWorkspace: sentinelAllowed ? toCurrentWorkspace(unit311Record) : null,
+        resolvedWorkspace: sentinelAllowed ? internalWorkspace : null,
         source: sentinelAllowed ? "host_slug" : "none",
         authenticated: true,
         authorized: sentinelAllowed,

@@ -19,6 +19,7 @@ import {
   platformLoginRequestCredentials,
   resolvePlatformLoginApiUrl,
 } from "@/lib/platform-login-api";
+import { isWolfSentinelOperatorForInternalWorkspace } from "@/lib/wolf/wolf-sentinel-operator-access";
 
 assert.equal(isWolfSentinelHost("wolfsentinel.unit311central.com"), true);
 assert.equal(
@@ -29,6 +30,18 @@ assert.equal(platformLoginRequestCredentials("wolfsentinel.unit311central.com"),
 assert.equal(resolvePlatformLoginApiUrl("internal.unit311central.com"), "/api/auth/login");
 assert.equal(isWolfSentinelHost("internal.unit311central.com"), false);
 assert.equal(isWolfSentinelHost("wolf.unit311central.com"), false);
+assert.equal(
+  isWolfSentinelOperatorForInternalWorkspace("admin@wolfsentinel.com", "unit311"),
+  true,
+);
+assert.equal(
+  isWolfSentinelOperatorForInternalWorkspace("admin@wolfsentinel.com", "other-workspace"),
+  false,
+);
+assert.equal(
+  isWolfSentinelOperatorForInternalWorkspace("someone-else@example.com", "unit311"),
+  false,
+);
 
 const headers = new Headers({
   host: "wolfsentinel.unit311central.com",

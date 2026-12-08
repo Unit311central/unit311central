@@ -17,3 +17,14 @@ export function isWolfSentinelOperatorUsername(username: string | null | undefin
     .toLowerCase();
   return Boolean(normalized && WOLF_SENTINEL_OPERATOR_ALLOWLIST_SET.has(normalized));
 }
+
+/** The Sentinel operator exception applies only to the canonical Internal workspace. */
+export function isWolfSentinelOperatorForInternalWorkspace(
+  username: string | null | undefined,
+  workspaceSlug: string | null | undefined,
+): boolean {
+  return (
+    String(workspaceSlug ?? "").trim().toLowerCase() === "unit311" &&
+    isWolfSentinelOperatorUsername(username)
+  );
+}
