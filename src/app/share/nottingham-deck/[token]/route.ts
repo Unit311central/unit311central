@@ -7,7 +7,8 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 const WORKSPACE_ID = "cd5c37a5-add4-4a8b-830c-6d26b775f62c";
-const SHARE_EXPIRES_AT = Date.UTC(2027, 0, 8);
+// 9 Dec 2027 (one year from the client deck upload).
+const SHARE_EXPIRES_AT = Date.UTC(2027, 11, 9);
 
 const SHARES: Record<string, string> = {
   // New Nottingham deck.pptx
