@@ -10,10 +10,15 @@ import {
   detailTxtFileName,
   DETAIL_RECORD_ATTACHMENTS_FOLDER_NAME,
   getBuiltinDetailCategory,
+  isBuiltinDetailCategoryId,
   parseRecordAttachmentsManifest,
   parseUnit311DetailTasks,
+  renameDetailFileForFolder,
   serializeRecordAttachmentsManifest,
   serializeUnit311DetailTasks,
+  UNIT311_DETAIL_CATEGORIES,
+  UNIT311_DETAIL_LEGACY_FOLDER_NAMES,
+  UNIT311_DETAIL_SECTION_ALIASES,
   type InformationRepositoryRecordAttachment,
   type InformationRepositoryRecordAttachmentMeta,
   type InformationRepositoryRecordAttachmentsManifest,
@@ -123,6 +128,97 @@ async function findFolderByName(
   return folders[0] ?? null;
 }
 
+type DetailFileRename = (fileName: string) => string;
+
+/**
+ * Move every file and child folder from `loserId` into `keeperId`, then delete
+ * the empty loser. When both folders hold the same (renamed) file name the
+ * newest row wins so a stale empty save cannot hide real notes.
+ */
+async function mergeFolderContentsIntoKeeper(
+  keeperId: string,
+  loserId: string,
+  scope?: FilesWorkspaceScope,
+  renameFile: DetailFileRename = (fileName) => fileName,
+) {
+  const workspaceId = await resolveFilesWorkspaceId(scope);
+  const supabase = requireFilesSupabase();
+
+  const { error: childMoveError } = await supabase
+    .from("file_folders")
+    .update({ parent_id: keeperId, updated_at: new Date().toISOString() })
+    .eq("parent_id", loserId)
+    .eq("workspace_id", workspaceId);
+  if (childMoveError) throw new Error(childMoveError.message);
+
+  const { data: loserFiles, error: listFilesError } = await supabase
+    .from("file_objects")
+    .select("id, name, created_at, size_bytes")
+    .eq("folder_id", loserId)
+    .eq("workspace_id", workspaceId);
+  if (listFilesError) throw new Error(listFilesError.message);
+
+  for (const file of loserFiles ?? []) {
+    const targetName = renameFile(file.name as string);
+    const existingInKeeper = await findFilesInFolderByName(keeperId, targetName, scope);
+    if (existingInKeeper.length > 0) {
+      const keeperFile = existingInKeeper[0];
+      const { data: keeperMeta, error: keeperMetaError } = await supabase
+        .from("file_objects")
+        .select("created_at, size_bytes")
+        .eq("id", keeperFile.id)
+        .eq("workspace_id", workspaceId)
+        .limit(1);
+      if (keeperMetaError) throw new Error(keeperMetaError.message);
+      const loserCreated = String(file.created_at ?? "");
+      const keeperCreated = String(keeperMeta?.[0]?.created_at ?? "");
+      const loserSize = Number(file.size_bytes ?? 0);
+      const keeperSize = Number(keeperMeta?.[0]?.size_bytes ?? 0);
+      // A non-empty file beats an empty one even if it is older (a historic
+      // empty save used to blank notes); otherwise newest wins.
+      const loserWins =
+        loserSize > 0 && keeperSize === 0
+          ? true
+          : keeperSize > 0 && loserSize === 0
+            ? false
+            : loserCreated > keeperCreated;
+      if (loserWins) {
+        await deleteFile(keeperFile.id, scope);
+        const { error: moveFileError } = await supabase
+          .from("file_objects")
+          .update({
+            folder_id: keeperId,
+            name: targetName,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", file.id as string)
+          .eq("workspace_id", workspaceId);
+        if (moveFileError) throw new Error(moveFileError.message);
+      } else {
+        await deleteFile(file.id as string, scope);
+      }
+    } else {
+      const { error: moveFileError } = await supabase
+        .from("file_objects")
+        .update({
+          folder_id: keeperId,
+          name: targetName,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", file.id as string)
+        .eq("workspace_id", workspaceId);
+      if (moveFileError) throw new Error(moveFileError.message);
+    }
+  }
+
+  const { error: deleteFolderError } = await supabase
+    .from("file_folders")
+    .delete()
+    .eq("id", loserId)
+    .eq("workspace_id", workspaceId);
+  if (deleteFolderError) throw new Error(deleteFolderError.message);
+}
+
 /**
  * Merge sibling folders that share the same name into the oldest keeper.
  * Moves child folders + files, then deletes losers. Prevents Module Go-Live
@@ -140,81 +236,147 @@ async function consolidateDuplicateFoldersByName(
   const keeper = folders[0];
   const losers = folders.slice(1);
   const workspaceId = await resolveFilesWorkspaceId(scope);
-  const supabase = requireFilesSupabase();
 
   console.warn(
     `[unit311-details] Consolidating ${folders.length} duplicate folders name=${name} workspace=${workspaceId}; keeping ${keeper.id}`,
   );
 
   for (const loser of losers) {
-    const { error: childMoveError } = await supabase
-      .from("file_folders")
-      .update({ parent_id: keeper.id, updated_at: new Date().toISOString() })
-      .eq("parent_id", loser.id)
-      .eq("workspace_id", workspaceId);
-    if (childMoveError) throw new Error(childMoveError.message);
-
-    const { data: loserFiles, error: listFilesError } = await supabase
-      .from("file_objects")
-      .select("id, name")
-      .eq("folder_id", loser.id)
-      .eq("workspace_id", workspaceId);
-    if (listFilesError) throw new Error(listFilesError.message);
-
-    for (const file of loserFiles ?? []) {
-      const existingInKeeper = await findFilesInFolderByName(
-        keeper.id,
-        file.name as string,
-        scope,
-      );
-      if (existingInKeeper.length > 0) {
-        // Prefer the newest content when both folders have the same filename.
-        const { data: loserMeta, error: loserMetaError } = await supabase
-          .from("file_objects")
-          .select("id, created_at")
-          .eq("id", file.id as string)
-          .eq("workspace_id", workspaceId)
-          .limit(1);
-        if (loserMetaError) throw new Error(loserMetaError.message);
-        const loserCreated = String(loserMeta?.[0]?.created_at ?? "");
-        const keeperFile = existingInKeeper[0];
-        const { data: keeperMeta } = await supabase
-          .from("file_objects")
-          .select("created_at")
-          .eq("id", keeperFile.id)
-          .eq("workspace_id", workspaceId)
-          .limit(1);
-        const keeperCreated = String(keeperMeta?.[0]?.created_at ?? "");
-        if (loserCreated > keeperCreated) {
-          await deleteFile(keeperFile.id, scope);
-          const { error: moveFileError } = await supabase
-            .from("file_objects")
-            .update({ folder_id: keeper.id, updated_at: new Date().toISOString() })
-            .eq("id", file.id as string)
-            .eq("workspace_id", workspaceId);
-          if (moveFileError) throw new Error(moveFileError.message);
-        } else {
-          await deleteFile(file.id as string, scope);
-        }
-      } else {
-        const { error: moveFileError } = await supabase
-          .from("file_objects")
-          .update({ folder_id: keeper.id, updated_at: new Date().toISOString() })
-          .eq("id", file.id as string)
-          .eq("workspace_id", workspaceId);
-        if (moveFileError) throw new Error(moveFileError.message);
-      }
-    }
-
-    const { error: deleteFolderError } = await supabase
-      .from("file_folders")
-      .delete()
-      .eq("id", loser.id)
-      .eq("workspace_id", workspaceId);
-    if (deleteFolderError) throw new Error(deleteFolderError.message);
+    await mergeFolderContentsIntoKeeper(keeper.id, loser.id, scope);
   }
 
   return keeper;
+}
+
+type RootChildFolder = { id: string; name: string; createdAt: string };
+
+async function listRootChildFolders(
+  rootId: string,
+  scope?: FilesWorkspaceScope,
+): Promise<RootChildFolder[]> {
+  const workspaceId = await resolveFilesWorkspaceId(scope);
+  const supabase = requireFilesSupabase();
+  const { data, error } = await supabase
+    .from("file_folders")
+    .select("id, name, created_at")
+    .eq("parent_id", rootId)
+    .eq("workspace_id", workspaceId)
+    .order("created_at", { ascending: true });
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => ({
+    id: row.id as string,
+    name: row.name as string,
+    createdAt: row.created_at as string,
+  }));
+}
+
+function legacyFolderAliases(category: Unit311DetailCategory): string[] {
+  const aliases = new Set<string>();
+  if (isBuiltinDetailCategoryId(category.id)) {
+    for (const name of UNIT311_DETAIL_LEGACY_FOLDER_NAMES[category.id] ?? []) {
+      aliases.add(name);
+    }
+  }
+  for (const name of UNIT311_DETAIL_SECTION_ALIASES[category.folderName] ?? []) {
+    aliases.add(name);
+  }
+  return [...aliases];
+}
+
+/**
+ * Renaming a section leaves its notes behind in the old folder, and case-only
+ * renames create sibling folders. The dashboard links the canonical folder, so
+ * fold every orphan into it — renaming `<old> details.txt` to the canonical
+ * name on the way — otherwise the section opens empty.
+ */
+async function mergeLegacyDetailFolders(rootId: string, scope?: FilesWorkspaceScope) {
+  const folders = await listRootChildFolders(rootId, scope);
+  if (folders.length === 0) return;
+
+  const merged = new Set<string>();
+  const available = () => folders.filter((folder) => !merged.has(folder.id));
+
+  const mergeInto = async (keeper: RootChildFolder, loser: RootChildFolder) => {
+    if (keeper.id === loser.id || merged.has(loser.id)) return;
+    try {
+      await mergeFolderContentsIntoKeeper(keeper.id, loser.id, scope, (fileName) =>
+        renameDetailFileForFolder(fileName, loser.name, keeper.name),
+      );
+      merged.add(loser.id);
+      console.warn(
+        `[unit311-details] Merged folder "${loser.name}" into "${keeper.name}" (${loser.id} -> ${keeper.id})`,
+      );
+    } catch (error) {
+      console.warn(
+        `[unit311-details] Failed merging folder "${loser.name}" into "${keeper.name}":`,
+        error,
+      );
+    }
+  };
+
+  for (const category of UNIT311_DETAIL_CATEGORIES) {
+    const canonicalName = category.folderName;
+    const canonicalKey = canonicalName.toLowerCase();
+    const candidates = available().filter(
+      (folder) =>
+        folder.name === canonicalName || folder.name.toLowerCase() === canonicalKey,
+    );
+    if (candidates.length === 0) continue;
+
+    const keeper =
+      candidates.find((folder) => folder.name === canonicalName) ?? candidates[0];
+    if (!keeper) continue;
+
+    const aliasKeys = new Set(
+      legacyFolderAliases(category).map((name) => name.toLowerCase()),
+    );
+    const losers = available().filter(
+      (folder) =>
+        folder.id !== keeper.id &&
+        (aliasKeys.has(folder.name.toLowerCase()) ||
+          folder.name.toLowerCase() === canonicalKey),
+    );
+    for (const loser of losers) {
+      await mergeInto(keeper, loser);
+    }
+  }
+
+  for (const [canonicalName, aliasNames] of Object.entries(UNIT311_DETAIL_SECTION_ALIASES)) {
+    if (UNIT311_DETAIL_CATEGORIES.some((category) => category.folderName === canonicalName)) {
+      continue; // Built-in sections are handled by the loop above.
+    }
+    const canonicalKey = canonicalName.toLowerCase();
+    const keeper =
+      available().find((folder) => folder.name === canonicalName) ??
+      available().find((folder) => folder.name.toLowerCase() === canonicalKey);
+    if (!keeper) continue;
+
+    const aliasKeys = new Set(aliasNames.map((name) => name.toLowerCase()));
+    const losers = available().filter(
+      (folder) => folder.id !== keeper.id && aliasKeys.has(folder.name.toLowerCase()),
+    );
+    for (const loser of losers) {
+      await mergeInto(keeper, loser);
+    }
+  }
+
+  const groups = new Map<string, RootChildFolder[]>();
+  for (const folder of available()) {
+    const key = folder.name.trim().toLowerCase();
+    const group = groups.get(key) ?? [];
+    group.push(folder);
+    groups.set(key, group);
+  }
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const keeper = [...group].sort((left, right) =>
+      left.createdAt.localeCompare(right.createdAt),
+    )[0];
+    if (!keeper) continue;
+    for (const loser of group) {
+      if (loser.id !== keeper.id) await mergeInto(keeper, loser);
+    }
+  }
 }
 
 async function ensureFolder(
@@ -304,6 +466,14 @@ export async function ensureUnit311DetailsFolders(
     await ensureFolder(category.folderName, root.id, scope);
   }
 
+  if (profile.id === UNIT311_DETAILS_REPOSITORY_PROFILE.id) {
+    try {
+      await mergeLegacyDetailFolders(root.id, scope);
+    } catch (error) {
+      console.warn("[unit311-details] Legacy folder merge failed", error);
+    }
+  }
+
   const categories = await listDetailCategories(root.id, scope, profile);
   const childFolders = await listChildFolderMap(root.id, scope);
   const folders: Unit311DetailsFolderMap = {};
@@ -321,7 +491,12 @@ export async function ensureUnit311DetailsFolders(
 async function readStorageText(storagePath: string): Promise<string> {
   const supabase = requireFilesSupabase();
   const { data, error } = await supabase.storage.from(INTERNAL_FILES_BUCKET).download(storagePath);
-  if (error || !data) return "";
+  if (error || !data) {
+    console.warn(
+      `[unit311-details] Storage download failed bucket=${INTERNAL_FILES_BUCKET} path=${storagePath}: ${error?.message ?? "empty response"}`,
+    );
+    return "";
+  }
   return data.text();
 }
 
@@ -501,6 +676,19 @@ export async function loadUnit311DetailContent(
     loadTasksFromFolder(folderId, category.label, scope),
   ]);
   let content = txtFile ? await readStorageText(txtFile.storage_path) : "";
+  if (!txtFile) {
+    // Diagnose orphaned notes: a `.txt` lives here but under a different name
+    // (usually the section was renamed and the folder/file names drifted).
+    const { entries } = await browseFolder({ folderId }, scope);
+    const orphan = entries.find(
+      (entry) => entry.kind === "file" && /\.txt$/i.test(entry.item.name),
+    );
+    if (orphan && orphan.kind === "file") {
+      console.warn(
+        `[unit311-details] Notes name mismatch category=${categoryId} folder=${folderId} expected="${txtName}" found="${orphan.item.name}"`,
+      );
+    }
+  }
 
   if (!content.trim() && profile.id === UNIT311_DETAILS_REPOSITORY_PROFILE.id) {
     const seed = readSeedDetailContent(categoryId);

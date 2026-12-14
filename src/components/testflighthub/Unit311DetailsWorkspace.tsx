@@ -205,8 +205,10 @@ export default function Unit311DetailsWorkspace() {
 
       setCategories(data.categories ?? []);
       setFolderIds(data.folders ?? {});
-      setContents(data.contents ?? {});
-      setTasksByCategory(data.tasks ?? {});
+      // Overview returns `contents: {}` and sections load lazily. Merge instead of
+      // replacing so a late overview response cannot wipe a section already open.
+      setContents((current) => ({ ...current, ...(data.contents ?? {}) }));
+      setTasksByCategory((current) => ({ ...current, ...(data.tasks ?? {}) }));
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : `Failed to load ${config.loadErrorLabel}`);
     } finally {
@@ -328,23 +330,6 @@ export default function Unit311DetailsWorkspace() {
   }, [loadOverview]);
 
   useEffect(() => {
-    startTransition(() => {
-      if (!selectedCategoryId) {
-        setDraft("");
-        setTaskDraft([]);
-        setDiagram(null);
-        draftDirtyRef.current = false;
-        return;
-      }
-      draftDirtyRef.current = false;
-      setDraft(contents[selectedCategoryId] ?? "");
-      setTaskDraft((tasksByCategory[selectedCategoryId] ?? []).map((task) => ({ ...task })));
-    });
-    // Only reset the editor when the selected tile changes — not when async loads update `contents`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedCategoryId]);
-
-  useEffect(() => {
     if (!features.architectureHub || !selectedCategoryId) return;
     if (isArchitectureDiagramsHub) {
       if (sectionView !== "architecture" || !hubActiveDiagramSlug) return;
@@ -397,7 +382,12 @@ export default function Unit311DetailsWorkspace() {
         error?: string;
       }>(response);
       if (!response.ok) throw new Error(data.error ?? "Failed to load section");
-      const content = data.content ?? "";
+      if (typeof data.content !== "string") {
+        // Guards against a server response without the per-section payload
+        // (for example the overview shape) silently rendering an empty editor.
+        throw new Error("Section content missing from response. Reload the page and try again.");
+      }
+      const content = data.content;
       const tasks = Array.isArray(data.tasks) ? data.tasks : [];
       setContents((current) => ({ ...current, [categoryId]: content }));
       setTasksByCategory((current) => ({
@@ -413,8 +403,23 @@ export default function Unit311DetailsWorkspace() {
     }
   }, [config.apiBasePath]);
 
+  /**
+   * Point the editor at the selected section immediately (before the fetch
+   * resolves). Runs synchronously from click handlers so a deferred transition
+   * can never overwrite `draft` with a stale empty value after the notes load.
+   */
+  const applySelectionDraft = useCallback(
+    (categoryId: string) => {
+      draftDirtyRef.current = false;
+      setDraft(contents[categoryId] ?? "");
+      setTaskDraft((tasksByCategory[categoryId] ?? []).map((task) => ({ ...task })));
+    },
+    [contents, tasksByCategory],
+  );
+
   const handleSelectCategory = useCallback(
     (categoryId: string) => {
+      applySelectionDraft(categoryId);
       setSelectedCategoryId(categoryId);
       setSectionView("documentation");
       const pack = findDocPackForCategory({ categoryId });
@@ -428,7 +433,7 @@ export default function Unit311DetailsWorkspace() {
       setPackLabel(null);
       void loadCategoryDetail(categoryId);
     },
-    [loadCategoryDetail],
+    [applySelectionDraft, loadCategoryDetail],
   );
 
   const handleSave = useCallback(async () => {
@@ -511,6 +516,7 @@ export default function Unit311DetailsWorkspace() {
       setFolderIds((current) => ({ ...current, [data.category!.id]: data.folderId! }));
       setContents((current) => ({ ...current, [data.category!.id]: "" }));
       setTasksByCategory((current) => ({ ...current, [data.category!.id]: [] }));
+      applySelectionDraft(data.category.id);
       setSelectedCategoryId(data.category.id);
       setSectionView("documentation");
       setActiveTab("details");
@@ -522,7 +528,7 @@ export default function Unit311DetailsWorkspace() {
     } finally {
       setCreatingSection(false);
     }
-  }, [config.apiBasePath, newSectionName]);
+  }, [applySelectionDraft, config.apiBasePath, newSectionName]);
 
   const handleCreateDiagram = useCallback(async () => {
     if (!selectedCategoryId || !selectedCategory) return;
@@ -585,6 +591,7 @@ export default function Unit311DetailsWorkspace() {
   }, [selectedCategory, selectedCategoryId]);
 
   const handleOpenSoftwareAssetArchitecture = useCallback(async () => {
+    applySelectionDraft("software-asset-register");
     setSelectedCategoryId("software-asset-register");
     setError(null);
     setSuccessMessage(null);
@@ -619,7 +626,7 @@ export default function Unit311DetailsWorkspace() {
     } finally {
       setDiagramCreating(false);
     }
-  }, [loadDiagramIndex]);
+  }, [applySelectionDraft, loadDiagramIndex]);
 
   const handleSelectArchitectureDiagram = useCallback(
     async (nextSlug: string) => {
@@ -640,6 +647,7 @@ export default function Unit311DetailsWorkspace() {
 
       const match = categories.find((category) => category.id === nextSlug);
       if (match) {
+        applySelectionDraft(match.id);
         setSelectedCategoryId(match.id);
         setHubActiveDiagramSlug(null);
         setSectionView("architecture");
@@ -649,13 +657,14 @@ export default function Unit311DetailsWorkspace() {
         return;
       }
 
+      applySelectionDraft(nextSlug);
       setSelectedCategoryId(nextSlug);
       setHubActiveDiagramSlug(null);
       setSectionView("architecture");
       setDocsNotice(null);
       await loadDiagram(nextSlug);
     },
-    [categories, loadDiagram, selectedCategory, selectedCategoryId],
+    [applySelectionDraft, categories, loadDiagram, selectedCategory, selectedCategoryId],
   );
 
   const handleDiagramChange = useCallback(

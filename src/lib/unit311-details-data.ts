@@ -110,6 +110,52 @@ export const UNIT311_DETAIL_CATEGORIES: readonly Unit311DetailCategory[] = [
   },
 ] as const;
 
+/**
+ * Folder names that held a built-in section's notes before the section was
+ * renamed. Notes are stored as `<folder name> details.txt`, so renames orphan
+ * them; the folder bootstrap merges these into the canonical folder.
+ */
+export const UNIT311_DETAIL_LEGACY_FOLDER_NAMES: Partial<
+  Record<Unit311BuiltinCategoryId, readonly string[]>
+> = {
+  "ai-agent": ["AI Agent"],
+  "voice-and-video": ["voice and video", "Voice & Video"],
+  "software-asset-register": ["software asset register"],
+  finance: ["Financials"],
+};
+
+/**
+ * Section-level rename aliases keyed by the current folder name. Covers
+ * renames that are not a built-in id change (typos and old custom sections),
+ * so their notes are folded into the section the dashboard now links to.
+ */
+export const UNIT311_DETAIL_SECTION_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  "Discovery Call Entire Flow": ["Discovey Call Entire Flow"],
+};
+
+/**
+ * Notes are stored as `<folder name> details.txt` (+ `.docx`, tasks and
+ * attachment manifests). When a folder is merged into its renamed keeper the
+ * payload files must be renamed too, otherwise the loader looks for the new
+ * name and reports an empty section.
+ */
+export function renameDetailFileForFolder(
+  fileName: string,
+  fromFolderName: string,
+  toFolderName: string,
+) {
+  const from = fromFolderName.trim();
+  const to = toFolderName.trim();
+  if (!from || !to || from === to) return fileName;
+  if (!fileName.toLowerCase().startsWith(`${from.toLowerCase()} `)) return fileName;
+
+  const remainder = fileName.slice(from.length);
+  if (!/^\s(details\.(txt|docx)|tasks\.json|record-attachments\.json)$/i.test(remainder)) {
+    return fileName;
+  }
+  return `${to}${remainder}`;
+}
+
 export const UNIT311_DETAIL_ROWS: readonly (readonly Unit311BuiltinCategoryId[])[] = [
   ["platform-overview", "authentication", "website", "storage", "supabase"],
   ["workspace-provisioning", "workspace-onboarding", "crm", "wise", "finance"],
