@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import ExecutiveAssistantPanel from "@/components/executive-assistant/ExecutiveAssistantPanel";
+import NuanceLivePersona from "@/components/nuance/NuanceLivePersona";
 import { useOperatorEntitlements } from "@/components/testflighthub/OperatorEntitlementsProvider";
 import type { AssistantFollowUpAction } from "@/lib/ai-operating-assistant/tool-result";
 
@@ -29,7 +30,7 @@ export default function ExecutiveOperatingCentre() {
         <h2 className="text-lg font-semibold tracking-tight text-white sm:text-xl">{greeting}</h2>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[12px] border border-[color:var(--platform-card-border,#243347)]">
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[12px] border border-[color:var(--platform-card-border,#243347)]">
         <ExecutiveAssistantPanel
           variant="page"
           activeView="executive-assistant"
@@ -45,6 +46,7 @@ export default function ExecutiveOperatingCentre() {
           }}
           className="h-full min-h-0 rounded-none border-0"
         />
+        <NuanceLivePersona />
       </div>
     </div>
   );
