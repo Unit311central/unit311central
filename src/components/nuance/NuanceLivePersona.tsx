@@ -4,6 +4,17 @@ import { useEffect, useRef, useState } from "react";
 
 import { isDemoDomainHost } from "@/lib/app-domains";
 
+export type NuanceSpokenTranscriptUpdate = {
+  role: "user" | "assistant";
+  text: string;
+  done: boolean;
+};
+
+export type NuanceLivePersonaProps = {
+  /** Live words spoken in the Nuance session, streamed into the AI chat window. */
+  onSpokenTranscript?: (update: NuanceSpokenTranscriptUpdate) => void;
+};
+
 type NuanceConversation = {
   onChange?: (handler: (event: any) => void) => () => void;
   onInterfaceEvent?: (handler: (event: Record<string, unknown>) => void) => () => void;
@@ -26,7 +37,12 @@ type NuanceConversation = {
   };
 };
 
-export default function NuanceLivePersona() {
+export default function NuanceLivePersona({ onSpokenTranscript }: NuanceLivePersonaProps = {}) {
+  const onSpokenTranscriptRef = useRef(onSpokenTranscript);
+  useEffect(() => {
+    onSpokenTranscriptRef.current = onSpokenTranscript;
+  }, [onSpokenTranscript]);
+
   const [isDemo, setIsDemo] = useState<boolean | null>(null);
   const [enabled, setEnabled] = useState(true);
   const [status, setStatus] = useState<"idle" | "starting" | "live" | "error" | "off">("idle");
@@ -101,6 +117,62 @@ export default function NuanceLivePersona() {
               } catch {
                 // ignore
               }
+            }
+          });
+        }
+
+        const spokenBuffers: Record<NuanceSpokenTranscriptUpdate["role"], string> = {
+          user: "",
+          assistant: "",
+        };
+        const flushSpoken = (role: NuanceSpokenTranscriptUpdate["role"]) => {
+          const text = spokenBuffers[role].trim();
+          spokenBuffers[role] = "";
+          if (text) onSpokenTranscriptRef.current?.({ role, text, done: true });
+        };
+
+        // Nuance Live sends what the user and Emma say on the interface topic.
+        // Subscribe before connect() so the first words are not missed.
+        if (typeof conversation.onInterfaceEvent === "function") {
+          conversation.onInterfaceEvent((event: Record<string, unknown>) => {
+            const type = typeof event.type === "string" ? event.type : "";
+            const role: NuanceSpokenTranscriptUpdate["role"] = type.startsWith("session.output")
+              ? "assistant"
+              : "user";
+
+            if (
+              type === "session.output_transcript.delta" ||
+              type === "session.input_transcript.delta"
+            ) {
+              const delta = typeof event.delta === "string" ? event.delta : "";
+              if (!delta) return;
+              spokenBuffers[role] += delta;
+              onSpokenTranscriptRef.current?.({
+                role,
+                text: spokenBuffers[role].trim(),
+                done: false,
+              });
+              return;
+            }
+
+            if (
+              type === "session.output_transcript.done" ||
+              type === "session.output_audio.done" ||
+              type === "session.input_transcript.done" ||
+              type === "session.input_audio.done"
+            ) {
+              const complete =
+                typeof event.transcript === "string" && event.transcript.trim()
+                  ? event.transcript.trim()
+                  : spokenBuffers[role].trim();
+              spokenBuffers[role] = "";
+              if (complete) onSpokenTranscriptRef.current?.({ role, text: complete, done: true });
+              return;
+            }
+
+            if (type === "session-ended") {
+              flushSpoken("user");
+              flushSpoken("assistant");
             }
           });
         }

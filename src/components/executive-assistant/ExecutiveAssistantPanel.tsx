@@ -76,6 +76,13 @@ import {
   readPersistedConversationId,
 } from "@/lib/ai-operating-assistant/ea-session-persistence";
 
+export type ExecutiveSpokenLine = {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  live?: boolean;
+};
+
 export type ExecutiveAssistantPanelProps = {
   variant: ExecutiveAssistantVariant;
   activeView?: string | null;
@@ -94,6 +101,8 @@ export type ExecutiveAssistantPanelProps = {
   /** External Do-it action (propose plan / generate) consumed once. */
   seedAction?: AssistantFollowUpAction | null;
   onSeedConsumed?: () => void;
+  /** Live spoken transcript from Nuance Emma, shown in the chat thread. */
+  spokenLines?: ExecutiveSpokenLine[];
 };
 
 const WELCOME: AssistantChatMessage = {
@@ -209,6 +218,7 @@ export default function ExecutiveAssistantPanel({
   seedPrompt = null,
   seedAction = null,
   onSeedConsumed,
+  spokenLines = [],
 }: ExecutiveAssistantPanelProps) {
   const [isCorpCentreMobileSheet, setIsCorpCentreMobileSheet] = useState(false);
   useEffect(() => {
@@ -380,7 +390,7 @@ export default function ExecutiveAssistantPanel({
 
   useEffect(() => {
     threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight, behavior: "smooth" });
-  }, [messages, sending]);
+  }, [messages, sending, spokenLines]);
 
   function showNotice(label: string) {
     setNotice(label);
@@ -1403,7 +1413,7 @@ export default function ExecutiveAssistantPanel({
         </div>
 
         <div ref={threadRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4 sm:px-5">
-          {messages.length === 0 && embedded && !sending ? (
+          {messages.length === 0 && spokenLines.length === 0 && embedded && !sending ? (
             <p className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] px-3.5 py-3 text-[12px] leading-relaxed text-white/40">
               Ask a question or describe what you need — I already have live business context.
             </p>
@@ -1481,6 +1491,24 @@ export default function ExecutiveAssistantPanel({
                     ))}
                 </div>
               ) : null}
+            </div>
+          ))}
+          {spokenLines.map((line) => (
+            <div
+              key={line.id}
+              className={cn(
+                "rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed",
+                line.role === "assistant"
+                  ? "border border-cyan-400/25 bg-cyan-500/[0.08] text-cyan-50"
+                  : "ml-8 border border-sky-400/20 bg-sky-500/10 text-sky-50",
+              )}
+            >
+              <div className="mb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-cyan-200/70">
+                <Sparkles className="h-3 w-3" />
+                {line.role === "assistant" ? "Emma · spoken" : "You · spoken"}
+                {line.live ? <span className="animate-pulse">…</span> : null}
+              </div>
+              <p className="whitespace-pre-wrap">{line.text}</p>
             </div>
           ))}
           {boardPackProgress.active ? (

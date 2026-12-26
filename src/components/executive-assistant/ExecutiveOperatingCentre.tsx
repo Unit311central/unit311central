@@ -1,9 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
-import ExecutiveAssistantPanel from "@/components/executive-assistant/ExecutiveAssistantPanel";
-import NuanceLivePersona from "@/components/nuance/NuanceLivePersona";
+import ExecutiveAssistantPanel, {
+  type ExecutiveSpokenLine,
+} from "@/components/executive-assistant/ExecutiveAssistantPanel";
+import NuanceLivePersona, {
+  type NuanceSpokenTranscriptUpdate,
+} from "@/components/nuance/NuanceLivePersona";
 import { useOperatorEntitlements } from "@/components/testflighthub/OperatorEntitlementsProvider";
 import type { AssistantFollowUpAction } from "@/lib/ai-operating-assistant/tool-result";
 
@@ -20,7 +24,27 @@ function resolveGreeting() {
 export default function ExecutiveOperatingCentre() {
   const [seedPrompt, setSeedPrompt] = useState<string | null>(null);
   const [seedAction, setSeedAction] = useState<AssistantFollowUpAction | null>(null);
+  const [spokenLines, setSpokenLines] = useState<ExecutiveSpokenLine[]>([]);
+  const liveLineIds = useRef<Record<"user" | "assistant", string | null>>({
+    user: null,
+    assistant: null,
+  });
   const { roleView } = useOperatorEntitlements();
+
+  const handleSpokenTranscript = useCallback((update: NuanceSpokenTranscriptUpdate) => {
+    setSpokenLines((current) => {
+      const liveId = liveLineIds.current[update.role];
+      if (liveId && current.some((line) => line.id === liveId)) {
+        liveLineIds.current[update.role] = update.done ? null : liveId;
+        return current.map((line) =>
+          line.id === liveId ? { ...line, text: update.text, live: !update.done } : line,
+        );
+      }
+      const id = `nuance-${update.role}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      liveLineIds.current[update.role] = update.done ? null : id;
+      return [...current, { id, role: update.role, text: update.text, live: !update.done }];
+    });
+  }, []);
 
   const greeting = resolveGreeting();
 
@@ -44,9 +68,10 @@ export default function ExecutiveOperatingCentre() {
             setSeedPrompt(null);
             setSeedAction(null);
           }}
+          spokenLines={spokenLines}
           className="h-full min-h-0 rounded-none border-0"
         />
-        <NuanceLivePersona />
+        <NuanceLivePersona onSpokenTranscript={handleSpokenTranscript} />
       </div>
     </div>
   );
