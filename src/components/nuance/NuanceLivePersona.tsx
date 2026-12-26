@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 import { isDemoDomainHost } from "@/lib/app-domains";
 
@@ -288,8 +289,8 @@ export default function NuanceLivePersona({
   if (isDemo === null) return null;
   if (!isDemo) return null;
   if (!enabled || status === "off") {
-    return (
-      <div className="absolute bottom-4 right-4 z-20">
+    return createPortal(
+      <div className="fixed bottom-4 right-4 z-[80]">
         <button
           type="button"
           onClick={turnOn}
@@ -297,13 +298,14 @@ export default function NuanceLivePersona({
         >
           Turn On Emma
         </button>
-      </div>
+      </div>,
+      document.body,
     );
   }
 
-  return (
-    <div className="absolute right-0 top-0 bottom-0 z-20 w-1/3 min-w-[260px] p-3">
-      <div className="flex h-full flex-col rounded-2xl border border-white/10 bg-[#0b202b]/95 shadow-2xl backdrop-blur">
+  return createPortal(
+    <div className="fixed bottom-4 right-4 z-[80] w-[min(26rem,calc(100vw-2rem))]">
+      <div className="flex h-[min(42rem,calc(100dvh-2rem))] max-h-[calc(100dvh-2rem)] flex-col rounded-2xl border border-white/10 bg-[#0b202b]/95 shadow-2xl backdrop-blur">
         <div className="flex items-center justify-between border-b border-white/10 px-3 py-2">
           <div>
             <div className="text-sm font-semibold text-white">Emma</div>
@@ -362,6 +364,7 @@ export default function NuanceLivePersona({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

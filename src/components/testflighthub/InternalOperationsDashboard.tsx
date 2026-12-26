@@ -585,6 +585,9 @@ export default function InternalOperationsDashboard({
   const [activeView, setActiveView] = useState<InternalOperationsView>(() =>
     readInitialView(searchParams, pathname, initialView),
   );
+  const [hasVisitedExecutiveAssistant, setHasVisitedExecutiveAssistant] = useState(
+    () => activeView === "executive-assistant",
+  );
   const [newWorkspaceWizardKey, setNewWorkspaceWizardKey] = useState(0);
   const previousViewForWizardRef = useRef<InternalOperationsView | null>(null);
   const tutorialTabKey = useMemo(
@@ -992,6 +995,9 @@ export default function InternalOperationsDashboard({
     (view: InternalOperationsView, query?: Record<string, string>) => {
       const normalized = normalizeInternalOperationsView(view);
       prefetchViewOnIntent(normalized);
+      if (normalized === "executive-assistant") {
+        setHasVisitedExecutiveAssistant(true);
+      }
       setFinanceNavQuery(query ?? null);
       setActiveView(normalized);
     },
@@ -1060,9 +1066,12 @@ export default function InternalOperationsDashboard({
             </WorkspacePane>
           )}
 
-          {EXECUTIVE_ASSISTANT_VISIBLE && activeView === "executive-assistant" && (
-            <ExecutiveAssistantWorkspace />
-          )}
+          {EXECUTIVE_ASSISTANT_VISIBLE &&
+            (activeView === "executive-assistant" || hasVisitedExecutiveAssistant) && (
+              <div className={activeView === "executive-assistant" ? undefined : "hidden"}>
+                <ExecutiveAssistantWorkspace />
+              </div>
+            )}
           {activeView === "quality-management" && <QualityManagementWorkspace />}
           {activeView === "qms-training" && <QmsTrainingWorkspace />}
           {activeView === "qms-document-control" && <DocumentControlWorkspace />}
