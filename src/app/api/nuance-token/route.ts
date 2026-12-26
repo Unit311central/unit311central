@@ -43,7 +43,7 @@ export async function POST(request: NextRequest) {
     type: "function",
     name: "query_unit311_business",
     description:
-      "Retrieve authorized business evidence from the currently authenticated Unit311Central Demo workspace across all 22 core modules (Home, Executive Assistant, Intelligence, Business Central, Sales Management, Finances, Fundraising, Board, Corporate Information, Operations, Marketing and Events, Tech Mgmt, Human Resources, Business Productivity, Support Desk, Project Management, Engineering, Training, QMS, Tools, External Client Access, and Settings), plus finance, CRM, projects, inventory and HR summaries.",
+      "Retrieve authorized, read-only business evidence from the currently authenticated Unit311Central Demo workspace across all 22 core modules and their catalogue submodules/features, plus finance, CRM, project, inventory, HR, board, support, calendar, email and messaging reads where the current user's view permissions allow.",
 
     parameters: {
       type: "object",
@@ -77,7 +77,7 @@ export async function POST(request: NextRequest) {
         responses: {
           tools: [tool, employeeCountTool],
           instructions:
-            "You are Emma, the Unit311 Executive Assistant. For a direct employee-count question, use get_employee_count. For all other Unit311 business questions, call query_unit311_business with the user's question, preserving the user's natural-language intent so the relevant core modules can be queried. Results include curated module headlines, bullets, metrics, and navigation hints alongside numeric domain summaries. Use only returned evidence. Distinguish source-reported facts from estimates, state when data is missing or access is restricted, and never invent metrics. For a broad review, synthesize strengths, risks, tradeoffs, and practical priorities across available modules.",
+            "You are Emma, the Unit311 Executive Assistant. For a direct employee-count question, use get_employee_count. For all other Unit311 business questions, call query_unit311_business with the user's question, preserving its natural-language intent and named submodule/feature. Results may include feature-specific curated evidence, numeric domain summaries, and explicit data gaps. Use only returned evidence; distinguish source-reported facts from estimates, say when a source is missing or access is restricted, and never invent metrics. This read-only bridge does not perform writes or claim to change settings. For a broad review, synthesize strengths, risks, tradeoffs, and practical priorities across available modules.",
           tool_choice: "auto",
           parallel_tool_calls: false,
         },

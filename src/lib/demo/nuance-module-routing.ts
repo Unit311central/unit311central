@@ -6,6 +6,7 @@
 
 import type { EaOperatorEntitlements } from "@/lib/ai-operating-assistant/operator-entitlements";
 import type { NorthstarModuleId } from "@/lib/demo/northstar-module-id";
+import { WORKSPACE_MODULE_CATALOGUE } from "@/lib/platform-workspaces/module-catalogue";
 
 /** All 22 top-level core modules (authoritative numbering matches module-catalogue.ts). */
 export const NUANCE_CORE_MODULE_LABELS = [
@@ -58,6 +59,204 @@ export const NUANCE_CORE_TO_NORTHSTAR_MODULE: Record<string, NorthstarModuleId> 
   "external-client-access": "external-client-access",
   settings: "settings",
 };
+
+export type NuanceModuleReadTarget = {
+  catalogueModuleId?: string;
+  subModuleId?: string;
+  module: NorthstarModuleId;
+  viewId?: string;
+  pageLabel?: string;
+  focus?: string;
+};
+
+export type NuanceDirectReadTool = {
+  name: string;
+  args: Record<string, unknown>;
+};
+
+/** Existing, workspace-scoped read services Nuance can call for feature detail. */
+export function nuanceDirectReadToolForTarget(
+  target: NuanceModuleReadTarget,
+  question: string,
+): NuanceDirectReadTool | null {
+  switch (target.subModuleId) {
+    case "content-studio":
+      return { name: "contentStudioListTemplates", args: {} };
+    case "info-email":
+      return { name: "nuance.readEmailThreads", args: { query: question, limit: 12 } };
+    case "calendar":
+      return { name: "nuance.readCalendarEvents", args: { query: question, limit: 20 } };
+    case "messaging":
+    case "communications":
+      return { name: "nuance.readMessages", args: { query: question, limit: 20 } };
+    case "internal-work-packages":
+      return { name: "nuance.readWorkPackages", args: { query: question, limit: 20 } };
+    case "engineering-technical-files":
+      return { name: "nuance.readTechnicalFiles", args: { query: question, limit: 20 } };
+    default:
+      if (target.subModuleId?.startsWith("engineering-sops-")) {
+        return {
+          name: "nuance.readEngineeringSops",
+          args: { featureId: target.subModuleId },
+        };
+      }
+      return null;
+  }
+}
+
+const NORTHSTAR_TO_CATALOGUE_MODULE: Partial<Record<NorthstarModuleId, string>> = {
+  home: "home",
+  "executive-assistant": "executive-assistant",
+  intelligence: "intelligence",
+  "business-central": "business-central",
+  "sales-management": "sales-management",
+  financials: "financials",
+  fundraising: "fundraising",
+  board: "board",
+  corporate: "corporate-information",
+  operations: "operations",
+  marketing: "marketing-events",
+  technology: "technology-management",
+  hr: "human-resources",
+  productivity: "business-productivity",
+  support: "support-desk",
+  "project-management": "project-management",
+  engineering: "engineering",
+  training: "training",
+  qms: "qms",
+  tools: "tools",
+  "external-client-access": "external-client-access",
+  settings: "settings",
+  clients: "business-central",
+  grants: "fundraising",
+};
+
+const FEATURE_SYNONYMS: Record<string, string[]> = {
+  "board-members": ["directors", "who is on the board", "board roster"],
+  "board-minutes": ["decisions", "meeting minutes"],
+  "corporate-risk-register": ["risk register", "corporate risks"],
+  "hr-payroll": ["payroll", "payroll obligation", "payroll run"],
+  "hr-leave": ["who is on leave", "leave requests", "time off"],
+  "hr-org-chart": ["organisation chart", "organization chart", "reporting structure"],
+  "sales-management-tab-forecast": ["sales forecast", "forecast by sales"],
+  "sales-management-tab-targets": ["sales targets", "targets and forecast"],
+  "finances-banking-cash-position": ["cash position", "cash balance"],
+  "finances-planning-actual-vs-budget": ["actual versus budget", "actual vs budget"],
+  "support-mine": ["my tickets", "my support tickets"],
+};
+
+const GENERIC_FEATURE_LABELS = new Set([
+  "dashboard",
+  "overview",
+  "reports",
+  "general",
+  "profile",
+]);
+
+function normalizeFeatureText(value: string) {
+  return value
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+function catalogueFeatureScore(
+  question: string,
+  moduleId: string,
+  feature: { id: string; label: string; viewId?: string },
+) {
+  const text = normalizeFeatureText(question);
+  const textTokens = new Set(text.split(" "));
+  const label = normalizeFeatureText(feature.label);
+  const id = normalizeFeatureText(feature.id);
+  const generic = GENERIC_FEATURE_LABELS.has(label);
+  const idTokenCount = id.split(" ").filter(Boolean).length;
+  let score = 0;
+
+  if (!generic && label.length >= 4 && text.includes(label)) score += 100 + label.length;
+  if (
+    idTokenCount >= 2 &&
+    id !== normalizeFeatureText(moduleId) &&
+    text.includes(id)
+  ) {
+    score += 180 + id.length;
+  }
+  for (const synonym of FEATURE_SYNONYMS[feature.id] ?? []) {
+    const phrase = normalizeFeatureText(synonym);
+    if (phrase && text.includes(phrase)) score += 110 + phrase.length;
+  }
+
+  const moduleEntry = WORKSPACE_MODULE_CATALOGUE.find((entry) => entry.id === moduleId);
+  const moduleLabel = normalizeFeatureText(moduleEntry?.label ?? "");
+  const moduleTokens = moduleLabel.split(" ").filter((token) => token.length > 3);
+  if (
+    moduleTokens.length > 0 &&
+    moduleTokens.every((token) => textTokens.has(token)) &&
+    (!generic || textTokens.has(label))
+  ) {
+    score += 35;
+  }
+  if (generic && textTokens.has(label) && score > 0) score += 15;
+  return score;
+}
+
+/**
+ * Resolve a question to the most specific canonical module feature we can identify.
+ * The feature IDs/view IDs come from the authoritative workspace catalogue, so a
+ * newly-added catalogue leaf can be routed without duplicating a second 174-row list.
+ */
+export function resolveNuanceFeatureTarget(question: string): NuanceModuleReadTarget | null {
+  const candidates: Array<{
+    score: number;
+    target: NuanceModuleReadTarget;
+  }> = [];
+
+  for (const entry of WORKSPACE_MODULE_CATALOGUE) {
+    const mappedModule = NUANCE_CORE_TO_NORTHSTAR_MODULE[entry.id];
+    if (!mappedModule || entry.id.startsWith("wolf-")) continue;
+
+    for (const feature of entry.subModules) {
+      if (!feature.viewId) continue;
+      const score = catalogueFeatureScore(question, entry.id, feature);
+      if (score < 40) continue;
+      candidates.push({
+        score,
+        target: {
+          catalogueModuleId: entry.id,
+          subModuleId: feature.id,
+          module: feature.id === "grants" ? "grants" : mappedModule,
+          viewId: feature.viewId,
+          pageLabel: feature.label,
+          focus: feature.label,
+        },
+      });
+    }
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+  return candidates[0]?.target ?? null;
+}
+
+export function resolveNuanceReadTargets(question: string): NuanceModuleReadTarget[] {
+  const featureTarget = resolveNuanceFeatureTarget(question);
+  if (featureTarget) return [featureTarget];
+
+  return inferNuanceNorthstarModules(question).map((moduleId) => {
+    const catalogueModuleId = NORTHSTAR_TO_CATALOGUE_MODULE[moduleId];
+    const defaultFeature = WORKSPACE_MODULE_CATALOGUE
+      .find((entry) => entry.id === catalogueModuleId)
+      ?.subModules[0];
+    return {
+      catalogueModuleId,
+      module: moduleId,
+      ...(defaultFeature?.viewId ? { viewId: defaultFeature.viewId } : {}),
+      ...(defaultFeature?.label ? { pageLabel: defaultFeature.label } : {}),
+      focus: question,
+    };
+  });
+}
 
 const NUANCE_MODULE_RULES: Array<{ module: NorthstarModuleId; pattern: RegExp }> = [
   { module: "home", pattern: /\b(home|executive dashboard)\b/ },
@@ -154,11 +353,6 @@ function toNorthstarModule(module: NorthstarModuleId): NorthstarModuleId {
 export function inferNuanceNorthstarModules(question: string, limit = 6): NorthstarModuleId[] {
   const text = question.toLowerCase();
   if (BROAD_REVIEW_PATTERN.test(text)) return [...BROAD_MODULES].slice(0, limit);
-
-  // Do not pretend a payroll question is answered by HR headcount data.
-  if (/\bpayroll\b/.test(text) && !/\b(headcount|employees?|staff)\b/.test(text)) {
-    return [];
-  }
 
   const matched: NorthstarModuleId[] = [];
   for (const rule of NUANCE_MODULE_RULES) {

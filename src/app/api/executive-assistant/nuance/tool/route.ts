@@ -10,8 +10,10 @@ import { isViewAllowedForGrants } from "@/lib/internal-role-views";
 import type { AssistantToolResult } from "@/lib/ai-operating-assistant/tool-result";
 import { listExpenses } from "@/lib/financial-expenses-service";
 import {
-  inferNuanceNorthstarModules,
   nuanceModuleAllowed,
+  nuanceDirectReadToolForTarget,
+  resolveNuanceReadTargets,
+  type NuanceModuleReadTarget,
 } from "@/lib/demo/nuance-module-routing";
 import type { NorthstarModuleId } from "@/lib/demo/northstar-module-id";
 
@@ -24,6 +26,8 @@ type DataTool = {
   args: Record<string, unknown>;
   domain: Domain;
   module?: NorthstarModuleId;
+  catalogueModuleId?: string;
+  subModuleId?: string;
   isModuleRead?: boolean;
 };
 
@@ -48,6 +52,11 @@ function extractQuestion(payload: Record<string, unknown>) {
       ? (payload.input as Record<string, unknown>).question
       : undefined);
   return typeof value === "string" ? value.trim().slice(0, 2000) : "";
+}
+
+function explicitSearchPhrase(question: string) {
+  const match = question.match(/["“]([^"”]{2,120})["”]/);
+  return match?.[1]?.trim() ?? "";
 }
 
 function inferDomains(question: string): Domain[] {
@@ -79,15 +88,13 @@ function inferDomains(question: string): Domain[] {
     domains.add("hr");
   }
 
-  // A general business question should get a cross-functional snapshot, not
-  // an empty response. Scope and permissions are still server-derived below.
-  return domains.size ? [...domains] : ["finance", "sales", "operations", "hr"];
+  return [...domains];
 }
 
 function toolsFor(
   question: string,
   domains: Domain[],
-  modules: NorthstarModuleId[],
+  targets: NuanceModuleReadTarget[],
 ): DataTool[] {
   const text = question.toLowerCase();
   const tools: DataTool[] = [];
@@ -136,16 +143,51 @@ function toolsFor(
 
   // Module-level reads reuse the typed EA's Northstar module layer so Emma can
   // answer across the 22 core modules, not just the four numeric domains above.
-  for (const moduleId of modules) {
+  for (const target of targets) {
     tools.push({
       name: "northstar.queryModule",
-      args: { module: moduleId, question },
+      args: {
+        module: target.module,
+        question,
+        ...(target.viewId ? { viewId: target.viewId } : {}),
+        ...(target.pageLabel ? { pageLabel: target.pageLabel } : {}),
+        ...(target.focus ? { focus: target.focus } : {}),
+      },
       domain: "operations",
-      module: moduleId,
+      module: target.module,
+      catalogueModuleId: target.catalogueModuleId,
+      subModuleId: target.subModuleId,
       isModuleRead: true,
     });
+
+    const directTool = nuanceDirectReadToolForTarget(target, question);
+    if (directTool) {
+      tools.push({
+        name: directTool.name,
+        args: directTool.args,
+        domain: "operations",
+        module: target.module,
+        catalogueModuleId: target.catalogueModuleId,
+        subModuleId: target.subModuleId,
+        isModuleRead: true,
+      });
+    }
   }
   return tools;
+}
+
+function moduleReadAllowed(
+  tool: DataTool,
+  question: string,
+  permissions: ReturnType<typeof entitlementsFromOperator>,
+) {
+  if (!tool.module || !nuanceModuleAllowed(tool.module, permissions)) return false;
+  // Payroll exposes compensation aggregates and therefore requires both HR and
+  // financial access, not merely access to the HR dashboard.
+  if (/\bpayroll\b/i.test(question)) {
+    return permissions.canAccessHr && permissions.canAccessFinancials;
+  }
+  return true;
 }
 
 function domainAllowed(
@@ -197,13 +239,99 @@ function publicEvidence(name: string, result: ReturnType<typeof resultRecord>, i
         ...(moduleId ? { module: moduleId } : {}),
       },
       items: [],
-      dataGaps: result.dataGaps ?? [],
+      dataGaps: [
+        ...(Array.isArray(result.dataGaps) ? result.dataGaps : []),
+        ...(Array.isArray(first?.dataGaps)
+          ? first.dataGaps.filter((item): item is string => typeof item === "string")
+          : []),
+      ],
       error: result.error ?? result.message ?? undefined,
     };
   }
 
   let safeItems: Record<string, unknown>[] = [];
-  if (name === "searchCRM") {
+  if (name === "searchFiles") {
+    safeItems = items.slice(0, 10).map(({ name: fileName, mimeType, extension, sizeBytes }) => ({
+      name: fileName,
+      mimeType,
+      extension,
+      sizeBytes,
+    }));
+  } else if (name === "contentStudioListTemplates") {
+    safeItems = items.slice(0, 10).map(({ id, name: templateName, category, description }) => ({
+      id,
+      name: templateName,
+      category,
+      description,
+    }));
+  } else if (name === "nuance.readEmailThreads") {
+    safeItems = items.slice(0, 12).map(
+      ({ subject, fromName, receivedAt, status, replyCount, excerpt }) => ({
+        subject,
+        fromName,
+        receivedAt,
+        status,
+        replyCount,
+        excerpt,
+      }),
+    );
+  } else if (name === "nuance.readCalendarEvents") {
+    safeItems = items.slice(0, 20).map(
+      ({ title, eventType, startsAt, endsAt, clientName, location }) => ({
+        title,
+        eventType,
+        startsAt,
+        endsAt,
+        clientName,
+        location,
+      }),
+    );
+  } else if (name === "nuance.readMessages") {
+    safeItems = items.slice(0, 20).map(
+      ({ operatorName, content, createdAt, room, messageType }) => ({
+        operatorName,
+        content,
+        createdAt,
+        room,
+        messageType,
+      }),
+    );
+  } else if (name === "nuance.readWorkPackages") {
+    safeItems = items.slice(0, 20).map(
+      ({ title, status, priority, ownerName, taskCount, completedTaskCount, progressPct }) => ({
+        title,
+        status,
+        priority,
+        ownerName,
+        taskCount,
+        completedTaskCount,
+        progressPct,
+      }),
+    );
+  } else if (name === "nuance.readTechnicalFiles") {
+    safeItems = items.slice(0, 20).map(
+      ({ title, category, status, programRef, currentVersion, updatedAt }) => ({
+        title,
+        category,
+        status,
+        programRef,
+        currentVersion,
+        updatedAt,
+      }),
+    );
+  } else if (name === "nuance.readEngineeringSops") {
+    safeItems = items.slice(0, 20).map(
+      ({ name: sopName, title, number, status, category, version, progressPct, dueDate }) => ({
+        name: sopName ?? title,
+        number,
+        status,
+        category,
+        version,
+        progressPct,
+        dueDate,
+      }),
+    );
+  } else if (name === "searchCRM") {
     safeItems = items.slice(0, 10).map(({ companyName, status, estimatedValue, nextAction, nextActionDate }) =>
       ({ companyName, status, estimatedValue, nextAction, nextActionDate }));
   } else if (name === "searchProjects") {
@@ -257,6 +385,167 @@ async function runBusinessTool(
   tool: DataTool,
   business: Awaited<ReturnType<typeof buildBusinessContext>>,
 ) {
+  const workspaceId = business.workspace.id ?? undefined;
+  if (tool.name === "nuance.readEmailThreads") {
+    const { listInfoEmailThreads } = await import("@/lib/internal-info-email-service");
+    const query = explicitSearchPhrase(String(tool.args.query ?? "")).toLowerCase();
+    const threads = await listInfoEmailThreads({ workspaceId });
+    const filtered = query
+      ? threads.filter((thread) =>
+          [thread.subject, thread.fromName, ...thread.messages.map((message) => message.body)]
+            .join(" ")
+            .toLowerCase()
+            .includes(query),
+        )
+      : threads;
+    return {
+      status: "ok",
+      source: ["workspace-scoped internal email threads"],
+      total: filtered.length,
+      summary: { matched: filtered.length, shown: Math.min(filtered.length, 12) },
+      items: filtered.slice(0, 12).map((thread) => ({
+        subject: thread.subject,
+        fromName: thread.fromName,
+        receivedAt: thread.receivedAt,
+        status: thread.status,
+        replyCount: thread.replyCount,
+        excerpt: thread.messages.at(-1)?.body.slice(0, 280) ?? "",
+      })),
+    };
+  }
+  if (tool.name === "nuance.readCalendarEvents") {
+    const { listCalendarEvents } = await import("@/lib/internal-calendar-service");
+    const query = explicitSearchPhrase(String(tool.args.query ?? "")).toLowerCase();
+    const events = await listCalendarEvents(undefined, undefined, { workspaceId });
+    const filtered = query
+      ? events.filter((event) =>
+          [event.title, event.clientName, event.location, event.eventType]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase()
+            .includes(query),
+        )
+      : events;
+    return {
+      status: "ok",
+      source: ["workspace-scoped internal calendar events"],
+      total: filtered.length,
+      summary: { matched: filtered.length, shown: Math.min(filtered.length, 20) },
+      items: filtered.slice(0, 20),
+    };
+  }
+  if (tool.name === "nuance.readMessages") {
+    const { listMessages } = await import("@/lib/internal-messaging-service");
+    const query = explicitSearchPhrase(String(tool.args.query ?? "")).toLowerCase();
+    const messages = await listMessages({ limit: 100 }, { workspaceId });
+    const filtered = query
+      ? messages.filter((message) =>
+          [message.operatorName, message.content, message.room]
+            .join(" ")
+            .toLowerCase()
+            .includes(query),
+        )
+      : messages;
+    return {
+      status: "ok",
+      source: ["workspace-scoped internal messages"],
+      total: filtered.length,
+      summary: { matched: filtered.length, shown: Math.min(filtered.length, 20) },
+      items: filtered.slice(-20).reverse(),
+    };
+  }
+  if (tool.name === "nuance.readWorkPackages") {
+    const { listWorkPackages } = await import("@/lib/internal-work-packages/service");
+    const query = explicitSearchPhrase(String(tool.args.query ?? ""));
+    const packages = await listWorkPackages({ workspaceId }, { search: query });
+    return {
+      status: "ok",
+      source: ["workspace-scoped internal work packages"],
+      total: packages.length,
+      summary: { matched: packages.length, shown: Math.min(packages.length, 20) },
+      items: packages.slice(0, 20).map((item) => ({
+        ...item,
+        title: item.name,
+      })),
+    };
+  }
+  if (tool.name === "nuance.readTechnicalFiles") {
+    const { listTechnicalFiles } = await import("@/lib/engineering-technical-files/service");
+    const files = await listTechnicalFiles(
+      { workspaceId },
+      { search: explicitSearchPhrase(String(tool.args.query ?? "")) },
+    );
+    return {
+      status: "ok",
+      source: ["workspace-scoped engineering technical files"],
+      total: files.length,
+      summary: { matched: files.length, shown: Math.min(files.length, 20) },
+      items: files.slice(0, 20),
+    };
+  }
+  if (tool.name === "nuance.readEngineeringSops") {
+    const featureId = String(tool.args.featureId ?? "");
+    const {
+      listEngineeringSopRuns,
+      listEngineeringSopTasks,
+      listEngineeringSops,
+    } = await import("@/lib/engineering-sop/service");
+    const scope = { workspaceId };
+    const [sops, runs, tasks] = await Promise.all([
+      listEngineeringSops(scope),
+      listEngineeringSopRuns(scope, true),
+      listEngineeringSopTasks(scope),
+    ]);
+    let items: Record<string, unknown>[];
+    if (featureId.endsWith("templates")) {
+      items = (await listEngineeringSops(scope, { templatesOnly: true })).map((sop) => ({
+        title: sop.title,
+        number: sop.number,
+        status: sop.status,
+        category: sop.category,
+        version: sop.version,
+      }));
+    } else if (featureId.endsWith("tasks")) {
+      items = tasks.map((task) => ({ ...task }));
+    } else if (featureId.endsWith("runs")) {
+      items = runs.map((run) => ({ ...run }));
+    } else if (featureId.endsWith("reviews")) {
+      items = (await listEngineeringSops(scope, { status: "In Review" })).map((sop) => ({
+        title: sop.title,
+        number: sop.number,
+        status: sop.status,
+        category: sop.category,
+        version: sop.version,
+      }));
+    } else if (featureId.endsWith("reports")) {
+      items = [{
+        publishedProcedures: sops.filter((sop) => sop.status === "Approved").length,
+        inReview: sops.filter((sop) => sop.status === "In Review").length,
+        activeRuns: runs.length,
+        openTasks: tasks.length,
+      }];
+    } else {
+      items = sops.map((sop) => ({
+        title: sop.title,
+        number: sop.number,
+        status: sop.status,
+        category: sop.category,
+        version: sop.version,
+      }));
+    }
+    return {
+      status: "ok",
+      source: ["workspace-scoped engineering SOP catalogue and workflow"],
+      total: items.length,
+      summary: {
+        procedures: sops.length,
+        activeRuns: runs.length,
+        tasks: tasks.length,
+        shown: Math.min(items.length, 20),
+      },
+      items: items.slice(0, 20),
+    };
+  }
   // The shared EA expense tool historically obtains scope from ambient request
   // context. For this API boundary, pass the verified Demo workspace explicitly.
   if (tool.name === "searchExpenses") {
@@ -379,12 +668,26 @@ export async function POST(request: NextRequest) {
     }
 
     const domains = inferDomains(question);
-    const requestedModules = inferNuanceNorthstarModules(question);
-    const modules = requestedModules.filter((moduleId) => nuanceModuleAllowed(moduleId, entitlements));
-    const restrictedModules = requestedModules.filter((moduleId) => !modules.includes(moduleId));
-    const requestedTools = toolsFor(question, domains, modules);
+    const requestedTargets = resolveNuanceReadTargets(question);
+    const allowedTargets = requestedTargets.filter((target) =>
+      nuanceModuleAllowed(target.module, entitlements) &&
+      (!target.viewId ||
+        isViewAllowedForGrants(
+          target.viewId as Parameters<typeof isViewAllowedForGrants>[0],
+          entitlements.allowedViews,
+        )) &&
+      (!/\bpayroll\b/i.test(question) ||
+        (entitlements.canAccessHr && entitlements.canAccessFinancials)),
+    );
+    const restrictedModules = requestedTargets
+      .filter((target) => !allowedTargets.includes(target))
+      .map((target) => target.subModuleId ?? target.catalogueModuleId ?? target.module);
+    const modules = [...new Set(allowedTargets.map((target) => target.module))];
+    const requestedTools = toolsFor(question, domains, allowedTargets);
     const allowedTools = requestedTools.filter(
-      (tool) => tool.isModuleRead || domainAllowed(tool.domain, entitlements),
+      (tool) =>
+        (tool.isModuleRead && moduleReadAllowed(tool, question, entitlements)) ||
+        (!tool.isModuleRead && domainAllowed(tool.domain, entitlements)),
     );
     const blockedDomains = [...new Set(requestedTools
       .filter((tool) => !tool.isModuleRead && !domainAllowed(tool.domain, entitlements))
@@ -392,8 +695,25 @@ export async function POST(request: NextRequest) {
 
     const settled = await Promise.all(
       allowedTools.map(async (tool) => {
-        const value = await runBusinessTool(tool, business);
-        return publicEvidence(tool.name, resultRecord(value), true);
+        try {
+          const value = await runBusinessTool(tool, business);
+          return publicEvidence(tool.name, resultRecord(value), true);
+        } catch (error) {
+          console.error(`[Nuance module read] ${tool.name} failed`, error);
+          return publicEvidence(
+            tool.name,
+            {
+              status: "error",
+              source: [],
+              total: 0,
+              summary: {},
+              items: [],
+              dataGaps: ["This module source is unavailable for the current workspace session."],
+              error: "This module source is unavailable for the current workspace session.",
+            },
+            true,
+          );
+        }
       }),
     );
 
@@ -403,6 +723,11 @@ export async function POST(request: NextRequest) {
       retrievedAt: new Date().toISOString(),
       domains,
       modules,
+      targets: allowedTargets.map((target) => ({
+        module: target.module,
+        feature: target.subModuleId ?? null,
+        viewId: target.viewId ?? null,
+      })),
       results: settled,
       restrictedDomains: blockedDomains,
       restrictedModules,

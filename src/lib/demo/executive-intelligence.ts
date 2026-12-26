@@ -9,11 +9,14 @@ import {
   NORTHSTAR_BOARD_ACTIONS,
   NORTHSTAR_BOARD_MEETINGS,
   NORTHSTAR_BOARD_RISKS,
+  NORTHSTAR_BOARD_DIRECTORS,
   type DemoBoardAction,
 } from "@/lib/demo/board-data";
 import {
+  NORTHSTAR_ENGINEERING_MILESTONES,
   NORTHSTAR_ENGINEERING_PROGRAMS,
   NORTHSTAR_ENGINEERING_RISKS,
+  NORTHSTAR_ENGINEERING_TEAM,
   getNorthstarEngineeringSummary,
 } from "@/lib/demo/engineering-data";
 import {
@@ -40,8 +43,9 @@ import {
 import { buildNorthstarHeadcountGrowthSummary } from "@/lib/demo/northstar-hr-headcount-history";
 import { readNorthstarEaModule, type NorthstarModuleReadOptions } from "@/lib/demo/northstar-ea-module-reads";
 import { NORTHSTAR_SEED_TARGET_GBP } from "@/lib/demo/fundraising-data";
+import { getNorthstarSupportTickets } from "@/lib/demo/northstar-api-fixtures";
+import { buildNorthstarEngineeringSopCatalogue } from "@/lib/engineering-sop/northstar-seed";
 import {
-  resolveNorthstarModuleId,
   type NorthstarModuleId,
 } from "@/lib/demo/northstar-module-id";
 
@@ -128,6 +132,8 @@ const NORTHSTAR_EA_READ_ONLY_MODULES = new Set<NorthstarModuleId>([
   "home",
   "executive-assistant",
   "business-central",
+  "financials",
+  "fundraising",
   "marketing",
   "operations",
   "technology",
@@ -148,6 +154,7 @@ export type NorthstarModuleQueryResult = {
   metrics: Record<string, string | number>;
   navigationHint: string;
   records?: Record<string, unknown>;
+  dataGaps?: string[];
 };
 
 const AS_OF = "2026-08-16";
@@ -508,14 +515,12 @@ export function queryNorthstarModule(
 
   if (
     module === "qms" ||
-    module === "hr" ||
-    (options.focus || options.viewId || options.pageLabel)
+    module === "hr"
   ) {
     const enhanced = readNorthstarEaModule(module, options);
     if (enhanced.bullets.length > 0) return enhanced;
   }
 
-  const _question = options.question;
   const asOf = northstarDemoAsAtLabel();
   const company = buildNorthstarCompanyIntelligence();
   const clients = buildNorthstarClientIntelligence();
@@ -525,6 +530,15 @@ export function queryNorthstarModule(
   const pipelineGbp = pipeline.reduce((sum, d) => sum + d.amountGbp, 0);
   const grants = getNorthstarGrantApplications();
   const scheduled = NORTHSTAR_BOARD_MEETINGS.find((m) => m.status === "scheduled");
+  const focus = [
+    options.focus,
+    options.viewId,
+    options.pageLabel,
+    options.question,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
 
   switch (module) {
     case "financials":
@@ -547,6 +561,106 @@ export function queryNorthstarModule(
         records: { companyIntelligence: company },
       };
     case "engineering":
+      if (/capacity|team|people|utili[sz]ation/.test(focus)) {
+        return {
+          asOf,
+          module,
+          headline: `Engineering capacity — ${NORTHSTAR_ENGINEERING_TEAM.length} team members · ${eng.avgUtilizationPct}% average utilization`,
+          bullets: NORTHSTAR_ENGINEERING_TEAM.slice(0, 8).map(
+            (person) =>
+              `${person.name} — ${person.discipline} — ${person.allocationPct}% allocated to ${person.primaryProgram}`,
+          ),
+          metrics: {
+            teamMembers: NORTHSTAR_ENGINEERING_TEAM.length,
+            averageUtilizationPct: eng.avgUtilizationPct,
+          },
+          navigationHint: "Engineering → Team & Capacity",
+          records: { team: NORTHSTAR_ENGINEERING_TEAM },
+        };
+      }
+      if (/risk/.test(focus)) {
+        return {
+          asOf,
+          module,
+          headline: `${NORTHSTAR_ENGINEERING_RISKS.length} engineering risks recorded`,
+          bullets: NORTHSTAR_ENGINEERING_RISKS.slice(0, 8).map(
+            (risk) => `${risk.title} — ${risk.severity} — ${risk.status} — owner ${risk.owner}`,
+          ),
+          metrics: {
+            total: NORTHSTAR_ENGINEERING_RISKS.length,
+            criticalOrHigh: eng.risksCriticalOrHigh,
+          },
+          navigationHint: "Engineering → Risks",
+          records: { risks: NORTHSTAR_ENGINEERING_RISKS },
+        };
+      }
+      if (/milestone|program|programme/.test(focus)) {
+        return {
+          asOf,
+          module,
+          headline: `${NORTHSTAR_ENGINEERING_PROGRAMS.length} engineering programmes · ${NORTHSTAR_ENGINEERING_MILESTONES.length} milestones`,
+          bullets: [
+            ...NORTHSTAR_ENGINEERING_PROGRAMS.slice(0, 5).map(
+              (program) =>
+                `${program.name} — ${program.status.replace("_", " ")} — ${program.progressPct}% — next ${program.nextGate} (${program.nextGateDate})`,
+            ),
+            ...NORTHSTAR_ENGINEERING_MILESTONES
+              .filter((milestone) => milestone.status !== "done")
+              .slice(0, 4)
+              .map((milestone) => `${milestone.programName}: ${milestone.title} — ${milestone.status} — ${milestone.dueDate}`),
+          ],
+          metrics: {
+            programmes: NORTHSTAR_ENGINEERING_PROGRAMS.length,
+            milestones: NORTHSTAR_ENGINEERING_MILESTONES.length,
+            atRisk: eng.programsAtRisk,
+          },
+          navigationHint: "Engineering → Programs & Milestones",
+          records: {
+            programs: NORTHSTAR_ENGINEERING_PROGRAMS,
+            milestones: NORTHSTAR_ENGINEERING_MILESTONES,
+          },
+        };
+      }
+      if (/sop|standard operating|procedure/.test(focus)) {
+        const catalogue = buildNorthstarEngineeringSopCatalogue();
+        return {
+          asOf,
+          module,
+          headline: `Engineering SOP catalogue — ${catalogue.length} procedures and templates`,
+          bullets: catalogue.slice(0, 10).map(
+            (sop) => `${sop.number} — ${sop.title} — ${sop.status} — v${sop.version}`,
+          ),
+          metrics: {
+            procedures: catalogue.length,
+            approved: catalogue.filter((sop) => sop.status === "Approved").length,
+            templates: catalogue.filter((sop) => sop.isTemplate).length,
+          },
+          navigationHint: "Engineering → SOP Library / Tasks / Runs / Reviews",
+          records: {
+            procedures: catalogue.map(({ id, number, title, status, category, version, isTemplate }) => ({
+              id,
+              number,
+              title,
+              status,
+              category,
+              version,
+              isTemplate,
+            })),
+          },
+        };
+      }
+      if (/technical file/.test(focus)) {
+        return {
+          asOf,
+          module,
+          headline: "Engineering Technical Files use a workspace-scoped live read",
+          bullets: [
+            "The bridge reads technical-file metadata through the current workspace service; binary file contents are not returned.",
+          ],
+          metrics: {},
+          navigationHint: "Engineering → Technical Files",
+        };
+      }
       return {
         asOf,
         module,
@@ -607,6 +721,84 @@ export function queryNorthstarModule(
         records: { grants },
       };
     case "board":
+      if (/member|director|roster/.test(focus)) {
+        return {
+          asOf,
+          module,
+          headline: `${NORTHSTAR_BOARD_DIRECTORS.length} Northstar board members`,
+          bullets: NORTHSTAR_BOARD_DIRECTORS.map(
+            (director) => `${director.name} — ${director.role} (${director.type})`,
+          ),
+          metrics: { members: NORTHSTAR_BOARD_DIRECTORS.length },
+          navigationHint: "Board → Board Members",
+          records: { members: NORTHSTAR_BOARD_DIRECTORS },
+        };
+      }
+      if (/minute|decision/.test(focus)) {
+        const meetingsWithDecisions = NORTHSTAR_BOARD_MEETINGS.filter(
+          (meeting) => meeting.decisions.length > 0,
+        );
+        return {
+          asOf,
+          module,
+          headline: `${meetingsWithDecisions.length} board meetings have recorded minutes and decisions`,
+          bullets: meetingsWithDecisions.slice(0, 6).map(
+            (meeting) =>
+              `${meeting.date} — ${meeting.title}: ${meeting.minutesSummary} Decisions: ${meeting.decisions.join("; ")}`,
+          ),
+          metrics: { meetingsWithDecisions: meetingsWithDecisions.length },
+          navigationHint: "Board → Minutes & Decisions",
+          records: { meetings: meetingsWithDecisions },
+        };
+      }
+      if (/risk/.test(focus)) {
+        return {
+          asOf,
+          module,
+          headline: `${NORTHSTAR_BOARD_RISKS.length} risks in the board register`,
+          bullets: NORTHSTAR_BOARD_RISKS.slice(0, 8).map(
+            (risk) => `${risk.title} — ${risk.rating} — owner ${risk.owner} — trend ${risk.trend}`,
+          ),
+          metrics: {
+            total: NORTHSTAR_BOARD_RISKS.length,
+            highOrCritical: NORTHSTAR_BOARD_RISKS.filter(
+              (risk) => risk.rating === "High" || risk.rating === "Critical",
+            ).length,
+          },
+          navigationHint: "Board → Risk Register",
+          records: { risks: NORTHSTAR_BOARD_RISKS },
+        };
+      }
+      if (/meeting/.test(focus)) {
+        return {
+          asOf,
+          module,
+          headline: `${NORTHSTAR_BOARD_MEETINGS.length} board meetings recorded`,
+          bullets: NORTHSTAR_BOARD_MEETINGS.map(
+            (meeting) => `${meeting.date} — ${meeting.title} — ${meeting.status} — ${meeting.location}`,
+          ),
+          metrics: {
+            meetings: NORTHSTAR_BOARD_MEETINGS.length,
+            scheduled: NORTHSTAR_BOARD_MEETINGS.filter((meeting) => meeting.status === "scheduled").length,
+          },
+          navigationHint: "Board → Meetings",
+          records: { meetings: NORTHSTAR_BOARD_MEETINGS },
+        };
+      }
+      if (/pack|deck/.test(focus)) {
+        const availablePacks = NORTHSTAR_BOARD_MEETINGS.filter((meeting) => meeting.packAvailable);
+        return {
+          asOf,
+          module,
+          headline: `${availablePacks.length} board meeting packs are marked available`,
+          bullets: availablePacks.map(
+            (meeting) => `${meeting.date} — ${meeting.title} — ${meeting.status}`,
+          ),
+          metrics: { availablePacks: availablePacks.length },
+          navigationHint: "Board → Board deck",
+          records: { meetings: availablePacks },
+        };
+      }
       return {
         asOf,
         module,
@@ -616,7 +808,9 @@ export function queryNorthstarModule(
           ...NORTHSTAR_BOARD_RISKS.filter((r) => r.rating === "High" || r.rating === "Critical")
             .slice(0, 3)
             .map((r) => `Risk: ${r.title}`),
-          ...(scheduled?.agenda.slice(0, 3) ?? []),
+          ...NORTHSTAR_BOARD_DIRECTORS.slice(0, 3).map(
+            (director) => `Board member: ${director.name} — ${director.role}`,
+          ),
         ],
         metrics: {
           openActions: openBoardActions().length,
@@ -646,6 +840,98 @@ export function queryNorthstarModule(
         records: { clients: clients.rows },
       };
     case "intelligence":
+      if (/intelligence-dashboard/.test(focus)) {
+        return {
+          asOf,
+          module,
+          headline: `Intelligence dashboard — company ${company.posture}, clients ${clients.posture}, market ${market.posture}`,
+          bullets: [
+            company.postureReason,
+            clients.postureReason,
+            `${market.signals.length} market and regulatory signals recorded.`,
+          ],
+          metrics: {
+            companyPosture: company.posture,
+            clientPosture: clients.posture,
+            marketPosture: market.posture,
+            marketSignals: market.signals.length,
+          },
+          navigationHint: "Intelligence → Dashboard",
+          records: { company, clients, market },
+        };
+      }
+      if (/company/.test(focus)) {
+        return {
+          asOf,
+          module,
+          headline: `Company intelligence posture — ${company.posture}`,
+          bullets: [
+            company.postureReason,
+            ...company.deliverySignals.slice(0, 4).map((signal) => `${signal.severity}: ${signal.title} — ${signal.detail}`),
+            ...company.priorityActions.slice(0, 3).map((action) => `Priority: ${action.title}`),
+          ],
+          metrics: {
+            posture: company.posture,
+            deliverySignals: company.deliverySignals.length,
+            priorityActions: company.priorityActions.length,
+          },
+          navigationHint: "Intelligence → Company Intelligence",
+          records: { company },
+        };
+      }
+      if (/client|member/.test(focus) && !/regulatory|alert/.test(focus)) {
+        return {
+          asOf,
+          module,
+          headline: `Client intelligence posture — ${clients.posture}`,
+          bullets: [
+            clients.postureReason,
+            ...clients.rows.slice(0, 6).map(
+              (client) => `${client.name} — health ${client.healthScore} (${client.healthBand}) — ${client.issues[0] ?? "no active issue recorded"}`,
+            ),
+            ...clients.priorityActions.slice(0, 3).map((action) => `Priority: ${action.title}`),
+          ],
+          metrics: {
+            posture: clients.posture,
+            activeAccounts: clients.summary.activeAccounts,
+            atRisk: clients.summary.atRisk,
+            renewalNext90Days: clients.summary.renewalNext90Days,
+          },
+          navigationHint: "Intelligence → Client / Member Intelligence",
+          records: { clients: clients.rows, priorityActions: clients.priorityActions },
+        };
+      }
+      if (/market|competitor|regulatory|alert|impact/.test(focus)) {
+        const signals = market.signals.filter((signal) =>
+          /regulatory|alert|impact/.test(focus)
+            ? signal.category === "regulatory"
+            : /competitor/.test(focus)
+              ? signal.category === "competitive"
+              : true,
+        );
+        const selectedSignals = /alert/.test(focus)
+          ? signals.filter((signal) => signal.severity === "high" || signal.severity === "critical")
+          : signals;
+        return {
+          asOf,
+          module,
+          headline: `${/regulatory/.test(focus) ? "Regulatory intelligence" : /competitor/.test(focus) ? "Competitive intelligence" : "Market intelligence"} — ${selectedSignals.length} relevant signal(s)`,
+          bullets: selectedSignals.length
+            ? selectedSignals.slice(0, 8).map(
+                (signal) =>
+                  `${signal.severity} ${signal.category}: ${signal.title} — ${/impact/.test(focus) ? signal.implication : signal.summary}`,
+              )
+            : ["No high/critical regulatory alerts are present in the current Demo intelligence fixture."],
+          metrics: {
+            signals: selectedSignals.length,
+            highOrCritical: selectedSignals.filter(
+              (signal) => signal.severity === "high" || signal.severity === "critical",
+            ).length,
+          },
+          navigationHint: "Intelligence → Market / Regulatory Updates",
+          records: { signals },
+        };
+      }
       return {
         asOf,
         module,
@@ -693,20 +979,80 @@ export function queryNorthstarModule(
         },
       };
     }
-    case "support":
+    case "support": {
+      const tickets = getNorthstarSupportTickets().filter((ticket) => !ticket.archived);
+      const openTickets = tickets.filter((ticket) => !ticket.closed && ticket.status !== "closed");
+      const selectedTickets =
+        /closed|resolved/.test(focus)
+          ? tickets.filter((ticket) => ticket.closed || ticket.status === "closed")
+          : openTickets;
+      if (/whatsapp/.test(focus)) {
+        return {
+          asOf,
+          module,
+          headline: "WhatsApp support integration status is not in the Demo ticket fixture",
+          bullets: [
+            "The Support Desk fixture contains ticket records but does not confirm WhatsApp channel connection or delivery status.",
+          ],
+          metrics: {},
+          navigationHint: "Support Desk → WhatsApp Integration",
+          dataGaps: ["WhatsApp channel configuration and message delivery status are not connected to Nuance."],
+        };
+      }
+      if (/my tickets|support mine/.test(focus)) {
+        return {
+          asOf,
+          module,
+          headline: `${openTickets.length} open support tickets in the shared Demo queue`,
+          bullets: [
+            "The Nuance module read is not bound to the current agent's ticket assignment identity, so it will not label shared tickets as 'my tickets'.",
+            ...openTickets.slice(0, 8).map(
+              (ticket) => `${ticket.organisation} — ${ticket.priority} priority — ${ticket.status}: ${ticket.description}`,
+            ),
+          ],
+          metrics: { openTickets: openTickets.length },
+          navigationHint: "Support Desk → My support tickets",
+          records: { tickets: openTickets },
+          dataGaps: ["Per-agent support ticket ownership is not joined to the signed-in Nuance operator."],
+        };
+      }
+      if (/overview|ticket overview/.test(focus)) {
+        return {
+          asOf,
+          module,
+          headline: `Support overview — ${openTickets.length} open tickets`,
+          bullets: [
+            `High priority: ${openTickets.filter((ticket) => ticket.priority === "high").length}.`,
+            `Medium priority: ${openTickets.filter((ticket) => ticket.priority === "medium").length}.`,
+            `Low priority: ${openTickets.filter((ticket) => ticket.priority === "low").length}.`,
+            ...openTickets.slice(0, 5).map(
+              (ticket) => `${ticket.organisation} — ${ticket.priority}: ${ticket.description}`,
+            ),
+          ],
+          metrics: {
+            openTickets: openTickets.length,
+            highPriority: openTickets.filter((ticket) => ticket.priority === "high").length,
+          },
+          navigationHint: "Support Desk → Ticket Overview",
+          records: { tickets: openTickets },
+        };
+      }
       return {
         asOf,
         module,
-        headline: "Support desk — Sheffield drives elevated ticket volume",
-        bullets: clients.rows
-          .filter((r) => r.openSupportTickets > 0)
-          .map((r) => `${r.name}: ${r.openSupportTickets} open ticket(s)`),
+        headline: `Support desk — ${openTickets.length} open ticket(s)`,
+        bullets: selectedTickets.slice(0, 10).map(
+          (ticket) =>
+            `${ticket.organisation} — ${ticket.priority} priority — ${ticket.status}: ${ticket.description} Assigned: ${ticket.userAssigned}`,
+        ),
         metrics: {
-          openTickets: clients.rows.reduce((sum, r) => sum + r.openSupportTickets, 0),
+          openTickets: openTickets.length,
+          highPriorityOpen: openTickets.filter((ticket) => ticket.priority === "high").length,
         },
         navigationHint: "Support Desk → Tickets",
-        records: { clients: clients.rows },
+        records: { tickets: selectedTickets },
       };
+    }
     case "qms":
       return {
         asOf,
