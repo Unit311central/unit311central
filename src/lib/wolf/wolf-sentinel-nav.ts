@@ -36,6 +36,12 @@ export function buildWolfSentinelNavSections(): InternalNavSection[] {
       color: "#2F80ED",
       items: [{ label: "HOME", icon: "LayoutDashboard", view: "home" }],
     },
+    {
+      kind: "pin",
+      label: null,
+      color: "#12B886",
+      items: [{ label: "EXECUTIVE ASSISTANT", icon: "Bot", view: "executive-assistant" }],
+    },
     buildCentralBusinessCentralNavSection(),
     buildSalesManagementNavSection(),
     sectionByLabel("Operations"),
