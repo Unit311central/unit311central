@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { isDemoDomainHost } from "@/lib/app-domains";
 
@@ -13,6 +13,8 @@ export type NuanceSpokenTranscriptUpdate = {
 export type NuanceLivePersonaProps = {
   /** Live words spoken in the Nuance session, streamed into the AI chat window. */
   onSpokenTranscript?: (update: NuanceSpokenTranscriptUpdate) => void;
+  /** Host-supplied controls rendered in the Emma pane (e.g. save transcript to files). */
+  saveControl?: ReactNode;
 };
 
 type NuanceConversation = {
@@ -37,7 +39,10 @@ type NuanceConversation = {
   };
 };
 
-export default function NuanceLivePersona({ onSpokenTranscript }: NuanceLivePersonaProps = {}) {
+export default function NuanceLivePersona({
+  onSpokenTranscript,
+  saveControl,
+}: NuanceLivePersonaProps = {}) {
   const onSpokenTranscriptRef = useRef(onSpokenTranscript);
   useEffect(() => {
     onSpokenTranscriptRef.current = onSpokenTranscript;
@@ -333,6 +338,7 @@ export default function NuanceLivePersona({ onSpokenTranscript }: NuanceLivePers
             <audio ref={audioRef} autoPlay />
             <div className="text-[11px] text-slate-400">Status: {status}</div>
             {error && <div className="text-xs text-rose-300">{error}</div>}
+            {saveControl ? <div>{saveControl}</div> : null}
             <div className="flex items-center gap-2">
               <button
                 type="button"

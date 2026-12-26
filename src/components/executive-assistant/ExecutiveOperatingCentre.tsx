@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 
+import EmmaTranscriptSaveControl from "@/components/executive-assistant/EmmaTranscriptSaveControl";
 import ExecutiveAssistantPanel, {
   type ExecutiveSpokenLine,
 } from "@/components/executive-assistant/ExecutiveAssistantPanel";
@@ -9,6 +10,7 @@ import NuanceLivePersona, {
   type NuanceSpokenTranscriptUpdate,
 } from "@/components/nuance/NuanceLivePersona";
 import { useOperatorEntitlements } from "@/components/testflighthub/OperatorEntitlementsProvider";
+import type { AssistantChatMessage } from "@/lib/ai-operating-assistant/types";
 import type { AssistantFollowUpAction } from "@/lib/ai-operating-assistant/tool-result";
 
 function resolveGreeting() {
@@ -25,11 +27,16 @@ export default function ExecutiveOperatingCentre() {
   const [seedPrompt, setSeedPrompt] = useState<string | null>(null);
   const [seedAction, setSeedAction] = useState<AssistantFollowUpAction | null>(null);
   const [spokenLines, setSpokenLines] = useState<ExecutiveSpokenLine[]>([]);
+  const [chatMessages, setChatMessages] = useState<AssistantChatMessage[]>([]);
   const liveLineIds = useRef<Record<"user" | "assistant", string | null>>({
     user: null,
     assistant: null,
   });
   const { roleView } = useOperatorEntitlements();
+
+  const handleMessagesChange = useCallback((messages: AssistantChatMessage[]) => {
+    setChatMessages(messages);
+  }, []);
 
   const handleSpokenTranscript = useCallback((update: NuanceSpokenTranscriptUpdate) => {
     setSpokenLines((current) => {
@@ -42,7 +49,16 @@ export default function ExecutiveOperatingCentre() {
       }
       const id = `nuance-${update.role}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       liveLineIds.current[update.role] = update.done ? null : id;
-      return [...current, { id, role: update.role, text: update.text, live: !update.done }];
+      return [
+        ...current,
+        {
+          id,
+          role: update.role,
+          text: update.text,
+          createdAt: new Date().toISOString(),
+          live: !update.done,
+        },
+      ];
     });
   }, []);
 
@@ -69,9 +85,15 @@ export default function ExecutiveOperatingCentre() {
             setSeedAction(null);
           }}
           spokenLines={spokenLines}
+          onMessagesChange={handleMessagesChange}
           className="h-full min-h-0 rounded-none border-0"
         />
-        <NuanceLivePersona onSpokenTranscript={handleSpokenTranscript} />
+        <NuanceLivePersona
+          onSpokenTranscript={handleSpokenTranscript}
+          saveControl={
+            <EmmaTranscriptSaveControl messages={chatMessages} spokenLines={spokenLines} compact />
+          }
+        />
       </div>
     </div>
   );

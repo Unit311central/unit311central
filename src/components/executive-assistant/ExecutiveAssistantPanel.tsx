@@ -20,6 +20,7 @@ import {
 } from "@/lib/ai-operating-assistant/proactive-client";
 import type { AiExplanation } from "@/lib/ai-operating-assistant/explainability";
 import AbhiBoardPackProgress from "@/components/executive-assistant/AbhiBoardPackProgress";
+import EmmaTranscriptSaveControl from "@/components/executive-assistant/EmmaTranscriptSaveControl";
 import { MotionStudioModalHost } from "@/components/motion-studio/MotionStudioModal";
 import type { MotionStudioPreviewPayload } from "@/lib/motion-studio/types";
 import { PlanViewer } from "@/components/executive-assistant/PlanViewer";
@@ -76,12 +77,9 @@ import {
   readPersistedConversationId,
 } from "@/lib/ai-operating-assistant/ea-session-persistence";
 
-export type ExecutiveSpokenLine = {
-  id: string;
-  role: "user" | "assistant";
-  text: string;
-  live?: boolean;
-};
+import type { ExecutiveSpokenLine } from "@/lib/executive-assistant-transcript";
+
+export type { ExecutiveSpokenLine };
 
 export type ExecutiveAssistantPanelProps = {
   variant: ExecutiveAssistantVariant;
@@ -103,6 +101,8 @@ export type ExecutiveAssistantPanelProps = {
   onSeedConsumed?: () => void;
   /** Live spoken transcript from Nuance Emma, shown in the chat thread. */
   spokenLines?: ExecutiveSpokenLine[];
+  /** Notifies the host when typed chat messages change (for transcript export). */
+  onMessagesChange?: (messages: AssistantChatMessage[]) => void;
 };
 
 const WELCOME: AssistantChatMessage = {
@@ -219,6 +219,7 @@ export default function ExecutiveAssistantPanel({
   seedAction = null,
   onSeedConsumed,
   spokenLines = [],
+  onMessagesChange,
 }: ExecutiveAssistantPanelProps) {
   const [isCorpCentreMobileSheet, setIsCorpCentreMobileSheet] = useState(false);
   useEffect(() => {
@@ -391,6 +392,10 @@ export default function ExecutiveAssistantPanel({
   useEffect(() => {
     threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight, behavior: "smooth" });
   }, [messages, sending, spokenLines]);
+
+  useEffect(() => {
+    onMessagesChange?.(messages);
+  }, [messages, onMessagesChange]);
 
   function showNotice(label: string) {
     setNotice(label);
@@ -1399,6 +1404,7 @@ export default function ExecutiveAssistantPanel({
               <Save className="h-3.5 w-3.5" />
               Save Chat
             </button>
+            <EmmaTranscriptSaveControl messages={messages} spokenLines={spokenLines} />
             {variant === "drawer" ? (
               <button
                 type="button"
