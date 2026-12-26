@@ -9,12 +9,23 @@ import { executeAssistantTool } from "@/lib/ai-operating-assistant/tool-service"
 import { isViewAllowedForGrants } from "@/lib/internal-role-views";
 import type { AssistantToolResult } from "@/lib/ai-operating-assistant/tool-result";
 import { listExpenses } from "@/lib/financial-expenses-service";
+import {
+  inferNuanceNorthstarModules,
+  nuanceModuleAllowed,
+} from "@/lib/demo/nuance-module-routing";
+import type { NorthstarModuleId } from "@/lib/demo/northstar-module-id";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 type Domain = "finance" | "sales" | "operations" | "hr";
-type DataTool = { name: string; args: Record<string, unknown>; domain: Domain };
+type DataTool = {
+  name: string;
+  args: Record<string, unknown>;
+  domain: Domain;
+  module?: NorthstarModuleId;
+  isModuleRead?: boolean;
+};
 
 const DOMAIN_VIEWS: Record<Domain, string[]> = {
   finance: ["financials", "general-ledger", "accounts-receivable", "accounts-payable"],
@@ -47,6 +58,11 @@ function inferDomains(question: string): Domain[] {
     );
   const domains = new Set<Domain>();
 
+  // Payroll figures are not exposed to Nuance; exclude standalone payroll asks
+  // so headcount or finance summaries are not returned as if they were payroll.
+  if (/\bpayroll\b/.test(text) && !/\b(headcount|employees?|staff)\b/.test(text)) {
+    return [];
+  }
   if (broad) return ["finance", "sales", "operations", "hr"];
   if (/\b(finance|financial|cash|cashflow|cash flow|burn|runway|revenue|invoice|invoices|overdue|expense|expenses|ledger|treasury|profit|payable|receivable)\b/.test(text)) {
     domains.add("finance");
@@ -57,7 +73,9 @@ function inferDomains(question: string): Domain[] {
   if (/\b(operations|operational|capacity|project|projects|delivery|inventory|asset|assets|logistics|task|tasks|backlog)\b/.test(text)) {
     domains.add("operations");
   }
-  if (/\b(hr|employee|employees|headcount|staff|people|payroll|workforce|workload|recruitment)\b/.test(text)) {
+  // Payroll figures are not exposed to Nuance; exclude standalone payroll asks
+  // so headcount is not returned as if it were a payroll answer.
+  if (/\b(hr|employee|employees|headcount|staff|people|workforce|workload|recruitment)\b/.test(text)) {
     domains.add("hr");
   }
 
@@ -66,7 +84,11 @@ function inferDomains(question: string): Domain[] {
   return domains.size ? [...domains] : ["finance", "sales", "operations", "hr"];
 }
 
-function toolsFor(question: string, domains: Domain[]): DataTool[] {
+function toolsFor(
+  question: string,
+  domains: Domain[],
+  modules: NorthstarModuleId[],
+): DataTool[] {
   const text = question.toLowerCase();
   const tools: DataTool[] = [];
 
@@ -111,6 +133,18 @@ function toolsFor(question: string, domains: Domain[]): DataTool[] {
       domain: "hr",
     });
   }
+
+  // Module-level reads reuse the typed EA's Northstar module layer so Emma can
+  // answer across the 22 core modules, not just the four numeric domains above.
+  for (const moduleId of modules) {
+    tools.push({
+      name: "northstar.queryModule",
+      args: { module: moduleId, question },
+      domain: "operations",
+      module: moduleId,
+      isModuleRead: true,
+    });
+  }
   return tools;
 }
 
@@ -133,6 +167,41 @@ function resultRecord(value: unknown): Partial<AssistantToolResult> & Record<str
 
 function publicEvidence(name: string, result: ReturnType<typeof resultRecord>, isDemo: boolean) {
   const items = Array.isArray(result.items) ? result.items as Record<string, unknown>[] : [];
+
+  // Northstar module reads carry raw `records` (including employee/client rows).
+  // Expose only the curated headline, bullets, metrics, and navigation hint.
+  if (name === "northstar.queryModule") {
+    const first = items[0] as Record<string, unknown> | undefined;
+    const moduleId = typeof first?.module === "string" ? first.module : undefined;
+    const bullets = Array.isArray(first?.bullets)
+      ? first.bullets.filter((item): item is string => typeof item === "string").slice(0, 10)
+      : [];
+    return {
+      tool: name,
+      status: result.status ?? "error",
+      source: [
+        moduleId ? `Demo Northstar module read (${moduleId})` : "Demo Northstar module read",
+      ],
+      module: moduleId,
+      asOf: first?.asOf,
+      headline: first?.headline,
+      bullets,
+      metrics:
+        first?.metrics && typeof first.metrics === "object"
+          ? (first.metrics as Record<string, unknown>)
+          : {},
+      navigationHint: first?.navigationHint,
+      total: bullets.length,
+      summary: {
+        ...(typeof first?.prose === "string" ? { message: first.prose } : {}),
+        ...(moduleId ? { module: moduleId } : {}),
+      },
+      items: [],
+      dataGaps: result.dataGaps ?? [],
+      error: result.error ?? result.message ?? undefined,
+    };
+  }
+
   let safeItems: Record<string, unknown>[] = [];
   if (name === "searchCRM") {
     safeItems = items.slice(0, 10).map(({ companyName, status, estimatedValue, nextAction, nextActionDate }) =>
@@ -310,10 +379,15 @@ export async function POST(request: NextRequest) {
     }
 
     const domains = inferDomains(question);
-    const requestedTools = toolsFor(question, domains);
-    const allowedTools = requestedTools.filter((tool) => domainAllowed(tool.domain, entitlements));
+    const requestedModules = inferNuanceNorthstarModules(question);
+    const modules = requestedModules.filter((moduleId) => nuanceModuleAllowed(moduleId, entitlements));
+    const restrictedModules = requestedModules.filter((moduleId) => !modules.includes(moduleId));
+    const requestedTools = toolsFor(question, domains, modules);
+    const allowedTools = requestedTools.filter(
+      (tool) => tool.isModuleRead || domainAllowed(tool.domain, entitlements),
+    );
     const blockedDomains = [...new Set(requestedTools
-      .filter((tool) => !domainAllowed(tool.domain, entitlements))
+      .filter((tool) => !tool.isModuleRead && !domainAllowed(tool.domain, entitlements))
       .map((tool) => tool.domain))];
 
     const settled = await Promise.all(
@@ -328,12 +402,18 @@ export async function POST(request: NextRequest) {
       workspace: { slug: DEMO_WORKSPACE_SLUG, name: business.workspace.name },
       retrievedAt: new Date().toISOString(),
       domains,
+      modules,
       results: settled,
       restrictedDomains: blockedDomains,
+      restrictedModules,
+      dataGaps: requestedTools.length
+        ? []
+        : ["No authorized business data is available for this question (payroll figures are not exposed through Nuance Live)."],
       guidance: [
         "Use only the returned evidence; do not infer missing metrics as facts.",
         "Call out each result's source and data gaps.",
         "Label derived or estimated observations as estimates, not measured facts.",
+        "Module results expose curated headlines, bullets, metrics, and navigation hints; numeric domain results expose aggregate records only.",
         "Demo modules can use curated Northstar Demo fixtures as well as workspace-scoped Supabase services; source labels identify the service path.",
       ],
     });
